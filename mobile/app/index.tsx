@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { Redirect, type Href } from 'expo-router';
+import { Redirect, usePathname, type Href } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { hasCompletedOnboarding } from '@/utils/onboarding';
 import { getPreferredLoginRoute } from '@/utils/preferred-login-route';
 import { isStandalonePwa } from '@/utils/pwa';
+import LandingScreen from './landing';
 
 /**
  * Browser web: marketing landing (guests) or app tabs (logged in).
@@ -13,6 +14,7 @@ import { isStandalonePwa } from '@/utils/pwa';
  * First-time native: splash / onboarding / password login.
  */
 export default function RootIndex() {
+  const pathname = usePathname();
   const [nextRoute, setNextRoute] = useState<Href | null>(null);
 
   useEffect(() => {
@@ -32,10 +34,10 @@ export default function RootIndex() {
             data: { session },
           } = await supabase.auth.getSession();
           if (!mounted) return;
-          setNextRoute(session?.user ? '/(tabs)' : '/landing');
+          setNextRoute(session?.user ? '/(tabs)' : '/');
         } catch {
           if (!mounted) return;
-          setNextRoute('/landing');
+          setNextRoute('/');
         }
         return;
       }
@@ -58,6 +60,12 @@ export default function RootIndex() {
 
   if (!nextRoute) {
     return null;
+  }
+
+  // The index screen stays mounted under other web routes. Only paint the homepage at /.
+  if (nextRoute === '/') {
+    if (pathname && pathname !== '/') return null;
+    return <LandingScreen />;
   }
 
   return <Redirect href={nextRoute} />;

@@ -313,7 +313,7 @@ const handleShareLink = () => {
             onPress={handleShareLink}
             disabled={!referralCode}
           >
-            <MaterialIcons name="share" size={20} color="#333" style={styles.shareIcon} />
+            <MaterialIcons name="share" size={20} color="#fff" style={styles.shareIcon} />
             <ThemedText style={styles.shareButtonText}>Share Referral Link</ThemedText>
           </TouchableOpacity>
 
@@ -357,7 +357,7 @@ const handleShareLink = () => {
 
           {recentReferrals.length === 0 ? (
             <View style={styles.noReferralsCard}>
-              <MaterialIcons name="people-outline" size={48} color="#999" />
+              <MaterialIcons name="people-outline" size={48} color="#FF7F00" />
               <ThemedText style={styles.noReferralsTitle}>No referrals yet</ThemedText>
               <ThemedText style={styles.noReferralsSubtitle}>Start sharing your code to earn rewards!</ThemedText>
             </View>
@@ -498,17 +498,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   referralCard: {
-    backgroundColor: '#FF7F00',
-    borderRadius: 16,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 28,
     marginHorizontal: 20,
     padding: 24,
     marginBottom: 24,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   referralHeroIcon: {
     width: 72,
@@ -518,16 +515,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 14,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   earnBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#fff',
-    borderRadius: 20,
+    borderRadius: 32,
     paddingVertical: 8,
     paddingHorizontal: 14,
     marginBottom: 16,
     gap: 6,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   earnBadgeText: {
     fontSize: 14,
@@ -537,13 +538,12 @@ const styles = StyleSheet.create({
   referralCardTitle: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#fff',
+    color: '#1A1A1A',
     marginBottom: 8,
   },
   referralCardSubtitle: {
     fontSize: 14,
-    color: '#fff',
-    opacity: 0.9,
+    color: '#666',
     textAlign: 'center',
     marginBottom: 20,
     lineHeight: 20,
@@ -551,41 +551,41 @@ const styles = StyleSheet.create({
   codeContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginBottom: 20,
+    backgroundColor: '#fff',
+    borderRadius: 32,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    marginBottom: 16,
     width: '100%',
-    justifyContent: 'space-between',
+    minHeight: 56,
   },
   referralCode: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#fff',
+    color: '#333',
     flex: 1,
     marginRight: 8,
   },
   copyButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    borderRadius: 8,
-    padding: 8,
-    marginLeft: 10,
+    backgroundColor: '#FF7F00',
+    borderRadius: 20,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   shareButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 12,
+    backgroundColor: '#FF7F00',
+    borderRadius: 32,
     paddingVertical: 14,
     paddingHorizontal: 24,
     width: '100%',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    minHeight: 56,
   },
   shareButtonDisabled: {
     opacity: 0.6,
@@ -596,23 +596,21 @@ const styles = StyleSheet.create({
   shareButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: '#fff',
   },
   rewardSummary: {
     marginTop: 16,
     fontSize: 14,
-    color: '#fff',
+    color: '#333',
     textAlign: 'center',
     lineHeight: 20,
-    opacity: 0.95,
   },
   offlineNotice: {
-    marginTop: 12,
+    marginTop: -4,
     marginBottom: 12,
-    color: '#fff',
+    color: '#C2410C',
     fontSize: 13,
     textAlign: 'center',
-    opacity: 0.85,
     lineHeight: 18,
   },
   statsGrid: {
@@ -623,17 +621,14 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   statCard: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 24,
     width: '47%',
     padding: 16,
     alignItems: 'center',
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
     minHeight: 120,
     justifyContent: 'center',
   },
@@ -653,16 +648,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   referralsCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 28,
     marginHorizontal: 20,
     padding: 24,
     marginBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 3,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   referralsHeader: {
     marginBottom: 16,
@@ -678,12 +670,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   noReferralsCard: {
-    backgroundColor: '#f9f9f9',
-    borderRadius: 12,
+    backgroundColor: '#fff',
+    borderRadius: 24,
     padding: 24,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#eee',
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   noReferralsTitle: {
     fontSize: 18,
@@ -748,16 +740,13 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   howItWorksCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 28,
     marginHorizontal: 20,
     padding: 24,
     marginBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 3,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   howItWorksTitle: {
     fontSize: 18,

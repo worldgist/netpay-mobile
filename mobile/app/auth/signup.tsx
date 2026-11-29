@@ -376,7 +376,7 @@ export default function SignupScreen() {
           {/* Name Row */}
           <View style={styles.row}>
             <View style={[styles.inputContainer, styles.halfWidth]}>
-              <MaterialIcons name="person" size={20} color="#666" style={styles.inputIcon} />
+              <MaterialIcons name="person" size={20} color="#FF7F00" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 placeholder="First name"
@@ -388,7 +388,7 @@ export default function SignupScreen() {
               />
             </View>
             <View style={[styles.inputContainer, styles.halfWidth]}>
-              <MaterialIcons name="person" size={20} color="#666" style={styles.inputIcon} />
+              <MaterialIcons name="person" size={20} color="#FF7F00" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 placeholder="Last name"
@@ -406,7 +406,7 @@ export default function SignupScreen() {
               <MaterialIcons 
                 name="email" 
                 size={20} 
-                color={emailExists ? '#F44336' : '#666'} 
+                color={emailExists ? '#F44336' : '#FF7F00'} 
                 style={styles.inputIcon} 
               />
               <TextInput
@@ -443,7 +443,7 @@ export default function SignupScreen() {
               <MaterialIcons 
                 name="phone" 
                 size={20} 
-                color={phoneExists ? '#F44336' : '#666'} 
+                color={phoneExists ? '#F44336' : '#FF7F00'} 
                 style={styles.inputIcon} 
               />
               <TextInput
@@ -474,7 +474,7 @@ export default function SignupScreen() {
 
           {/* Password Input */}
           <View style={styles.inputContainer}>
-            <MaterialIcons name="lock" size={20} color="#666" style={styles.inputIcon} />
+            <MaterialIcons name="lock" size={20} color="#FF7F00" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
               placeholder="Password"
@@ -490,14 +490,14 @@ export default function SignupScreen() {
               <MaterialIcons
                 name={showPassword ? 'visibility' : 'visibility-off'}
                 size={20}
-                color="#666"
+                color="#FF7F00"
               />
             </TouchableOpacity>
           </View>
 
           {/* Confirm Password Input */}
           <View style={styles.inputContainer}>
-            <MaterialIcons name="lock" size={20} color="#666" style={styles.inputIcon} />
+            <MaterialIcons name="lock" size={20} color="#FF7F00" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
               placeholder="Confirm password"
@@ -513,14 +513,14 @@ export default function SignupScreen() {
               <MaterialIcons
                 name={showConfirmPassword ? 'visibility' : 'visibility-off'}
                 size={20}
-                color="#666"
+                color="#FF7F00"
               />
             </TouchableOpacity>
           </View>
 
           {/* Referral Code Input */}
           <View style={styles.inputContainer}>
-            <MaterialIcons name="person" size={20} color="#666" style={styles.inputIcon} />
+            <MaterialIcons name="person" size={20} color="#FF7F00" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
               placeholder="Referral code (optional)"
@@ -654,12 +654,12 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 32,
     paddingHorizontal: Platform.OS === 'web' ? 18 : 16,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
     minHeight: Platform.OS === 'web' ? 64 : 56,
     height: Platform.OS === 'web' ? 64 : 56,
   },

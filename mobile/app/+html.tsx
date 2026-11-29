@@ -14,7 +14,7 @@ import {
   softwareApplicationJsonLd,
   websiteJsonLd,
 } from '@/constants/seo';
-import { NETPAY_SITE_URL } from '@/constants/site';
+const PUBLIC_ORIGIN = 'https://www.netppay.com';
 
 /**
  * Root HTML document for Expo web (SPA). Sets default SEO that crawlers see
@@ -48,7 +48,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192.png" />
         <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512.png" />
-        <link rel="canonical" href={`${NETPAY_SITE_URL}/`} />
+        <link rel="canonical" href={`${PUBLIC_ORIGIN}/`} />
         {GOOGLE_SITE_VERIFICATION ? (
           <meta name="google-site-verification" content={GOOGLE_SITE_VERIFICATION} />
         ) : null}
@@ -57,7 +57,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta property="og:site_name" content={SEO_SITE_NAME} />
         <meta property="og:title" content={SEO_DEFAULT_TITLE} />
         <meta property="og:description" content={SEO_DEFAULT_DESCRIPTION} />
-        <meta property="og:url" content={`${NETPAY_SITE_URL}/`} />
+        <meta property="og:url" content={`${PUBLIC_ORIGIN}/`} />
         <meta property="og:image" content={SEO_OG_IMAGE} />
         <meta property="og:image:alt" content={SEO_OG_IMAGE_ALT} />
         <meta property="og:locale" content="en_NG" />

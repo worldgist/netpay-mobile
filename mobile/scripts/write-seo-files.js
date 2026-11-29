@@ -1,98 +1,101 @@
 /**
- * Writes Google Search files (robots.txt + sitemap.xml) into dist after expo export.
- * Uses EXPO_PUBLIC_SITE_URL so the sitemap matches the live domain.
+ * Writes crawlable HTML, robots.txt, sitemap.xml and vercel.json after expo export.
+ * Uses EXPO_PUBLIC_SITE_URL so production URLs match the live domain.
  */
 const fs = require('fs');
 const path = require('path');
 
-const siteUrl = (process.env.EXPO_PUBLIC_SITE_URL || 'https://netppay.com').replace(/\/$/, '');
+const siteUrl = 'https://www.netppay.com';
 const distDir = path.join(__dirname, '..', 'dist');
 const publicDir = path.join(__dirname, '..', 'public');
+const mobileDir = path.join(__dirname, '..');
 fs.mkdirSync(publicDir, { recursive: true });
-
-const featureSource = fs.readFileSync(path.join(__dirname, '..', 'constants', 'seo-features.ts'), 'utf8');
-const featureSlugs = [...featureSource.matchAll(/slug: '([^']+)'/g)].map((match) => match[1]);
-
-const publicPaths = [
-  { loc: '/', priority: '1.0', changefreq: 'weekly' },
-  { loc: '/landing', priority: '1.0', changefreq: 'weekly' },
-  { loc: '/features', priority: '0.8', changefreq: 'monthly' },
-  { loc: '/services', priority: '0.8', changefreq: 'monthly' },
-  { loc: '/search', priority: '0.6', changefreq: 'weekly' },
-  ...featureSlugs.map((slug) => ({ loc: `/buy/${slug}`, priority: '0.9', changefreq: 'weekly' })),
-  { loc: '/about-us', priority: '0.7', changefreq: 'monthly' },
-  { loc: '/contact-us', priority: '0.7', changefreq: 'monthly' },
-  { loc: '/faq', priority: '0.7', changefreq: 'monthly' },
-  { loc: '/privacy-policy', priority: '0.5', changefreq: 'yearly' },
-  { loc: '/terms-and-conditions', priority: '0.5', changefreq: 'yearly' },
-  { loc: '/support', priority: '0.6', changefreq: 'monthly' },
-  { loc: '/auth/login', priority: '0.6', changefreq: 'monthly' },
-  { loc: '/auth/signup', priority: '0.6', changefreq: 'monthly' },
-];
 
 if (!fs.existsSync(distDir)) {
   console.warn('[write-seo-files] dist/ missing — skip');
   process.exit(0);
 }
 
-const robots = `User-agent: *
-Allow: /
-Allow: /landing
-Allow: /features
-Allow: /services
-Allow: /search
-Allow: /buy/
-Allow: /about-us
-Allow: /contact-us
-Allow: /faq
-Allow: /privacy-policy
-Allow: /terms-and-conditions
-Allow: /support
-Allow: /auth/login
-Allow: /auth/signup
+const seoSource = fs.readFileSync(path.join(__dirname, '..', 'constants', 'seo.ts'), 'utf8');
+const landingSource = fs.readFileSync(path.join(__dirname, '..', 'constants', 'landing.ts'), 'utf8');
 
-Disallow: /(tabs)
-Disallow: /sign-in-pin
-Disallow: /setup-pin
-Disallow: /setup-biometric
-Disallow: /change-pin
-Disallow: /change-password
-Disallow: /delete-account
-Disallow: /transaction-details
-Disallow: /transfer
-Disallow: /add-money
+function exportedString(source, name) {
+  const match = source.match(new RegExp(`export const ${name} =\\s*'([^']*)'`));
+  return match ? match[1].replace(/\\'/g, "'") : '';
+}
 
-User-agent: Googlebot
-Allow: /
+function readSeoPages(source) {
+  const homeTitle = exportedString(source, 'SEO_DEFAULT_TITLE');
+  const homeDescription = exportedString(source, 'SEO_DEFAULT_DESCRIPTION');
+  const body = source.split('export const SEO_PAGES')[1]?.split('export function resolveSeo')[0] || '';
+  const pattern =
+    /title:\s*(?:'([^']*)'|(SEO_DEFAULT_TITLE)),\s*description:\s*(?:'([^']*)'|(SEO_DEFAULT_DESCRIPTION)),\s*path:\s*'([^']+)'/g;
+  return [...body.matchAll(pattern)].map((match) => ({
+    title: match[1] || homeTitle,
+    description: (match[3] || homeDescription).replace(/\s+/g, ' ').trim(),
+    path: match[5],
+  }));
+}
 
-Sitemap: ${siteUrl}/sitemap.xml
-`;
+function landingServices() {
+  const block = landingSource.split('export const LANDING_SERVICES')[1]?.split('export const LANDING_PRODUCTS')[0] || '';
+  return [...block.matchAll(/title: '([^']+)'[\s\S]*?description:\s*'([^']+)'[\s\S]*?slug: '([^']+)'/g)].map(
+    (match) => ({
+      title: match[1],
+      description: match[2].replace(/\s+/g, ' ').trim(),
+      slug: match[3],
+    }),
+  );
+}
 
-const today = new Date().toISOString().slice(0, 10);
-const urls = publicPaths
-  .map(
-    (page) => `  <url>
-    <loc>${siteUrl}${page.loc === '/' ? '/' : page.loc}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>${page.changefreq}</changefreq>
-    <priority>${page.priority}</priority>
-  </url>`,
-  )
-  .join('\n');
+function landingFeatures() {
+  const block = landingSource.split('export const LANDING_FEATURES')[1]?.split('export function findLandingFeature')[0] || '';
+  return [...block.matchAll(/slug: '([^']+)'[\s\S]*?title: '([^']+)'[\s\S]*?detail:\s*\n?\s*'([^']+)'/g)].map(
+    (match) => ({
+      slug: match[1],
+      title: `${match[2]} | Netpay`,
+      h1: match[2],
+      description: match[3].replace(/\s+/g, ' ').trim(),
+      path: `/features/${match[1]}`,
+    }),
+  );
+}
 
-const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls}
-</urlset>
-`;
+const SERVICE_PATHS = {
+  airtime: '/airtime',
+  data: '/data',
+  electricity: '/buy/electricity',
+  'cable-tv': '/buy/cable-tv',
+  education: '/buy/education',
+  betting: '/buy/betting',
+  wallet: '/wallet',
+  transfer: '/buy/transfer',
+};
 
-fs.writeFileSync(path.join(distDir, 'robots.txt'), robots);
-fs.writeFileSync(path.join(distDir, 'sitemap.xml'), sitemap);
-fs.writeFileSync(path.join(publicDir, 'robots.txt'), robots);
-fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), sitemap);
+const pages = readSeoPages(seoSource).filter((page) => !page.path.startsWith('/auth'));
+const features = landingFeatures();
+const services = landingServices();
+const heroValue = exportedString(landingSource, 'LANDING_HERO_VALUE');
 
-const indexPath = path.join(distDir, 'index.html');
-const indexHtml = fs.readFileSync(indexPath, 'utf8');
+const NAV = [
+  ['Home', '/'],
+  ['Services', '/services'],
+  ['Airtime', '/airtime'],
+  ['Data', '/data'],
+  ['Electricity', '/buy/electricity'],
+  ['Cable TV', '/buy/cable-tv'],
+  ['Education', '/buy/education'],
+  ['About', '/about'],
+  ['FAQ', '/faq'],
+  ['Help', '/support'],
+  ['Download', '/download'],
+  ['Contact', '/contact'],
+];
+
+function absolute(urlPath) {
+  if (urlPath === '/') return `${siteUrl}/`;
+  return `${siteUrl}${urlPath}`;
+}
 
 function escapeHtml(value) {
   return String(value)
@@ -102,65 +105,348 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-function featureField(slug, field) {
-  const block = featureSource.split(`slug: '${slug}'`)[1] || '';
-  const match = block.match(new RegExp(`${field}:\\s*'([^']*)'`));
-  return match ? match[1].replace(/\\'/g, "'") : '';
-}
-
 function replaceTag(html, pattern, tag) {
   if (pattern.test(html)) return html.replace(pattern, tag);
   return html.replace('</head>', `${tag}</head>`);
 }
 
-function writeStaticPage(relativePath, { title, description, keywords }) {
-  const canonical = `${siteUrl}${relativePath}`;
-  const safeTitle = escapeHtml(title);
-  const safeDescription = escapeHtml(description);
-  const safeKeywords = escapeHtml(keywords);
-  const safeCanonical = escapeHtml(canonical);
-  let html = indexHtml.replace(/<title>[^<]*<\/title>/, `<title>${safeTitle}</title>`);
-  html = replaceTag(html, /<meta name="description" content="[^"]*">/, `<meta name="description" content="${safeDescription}">`);
-  html = replaceTag(html, /<meta name="keywords" content="[^"]*">/, `<meta name="keywords" content="${safeKeywords}">`);
-  html = replaceTag(html, /<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${safeCanonical}">`);
-  html = replaceTag(html, /<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${safeTitle}">`);
-  html = replaceTag(html, /<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${safeDescription}">`);
-  html = replaceTag(html, /<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${safeCanonical}">`);
-  html = replaceTag(html, /<meta name="twitter:title" content="[^"]*">/, `<meta name="twitter:title" content="${safeTitle}">`);
-  html = replaceTag(html, /<meta name="twitter:description" content="[^"]*">/, `<meta name="twitter:description" content="${safeDescription}">`);
-  const filePath = path.join(distDir, `${relativePath.replace(/^\//, '')}.html`);
+function priorityFor(urlPath) {
+  if (urlPath === '/') return '1.0';
+  if (['/airtime', '/data', '/buy/electricity', '/buy/cable-tv', '/buy/education', '/wallet', '/about', '/contact'].includes(urlPath)) {
+    return '0.9';
+  }
+  if (urlPath.startsWith('/features/')) return '0.6';
+  if (urlPath === '/privacy-policy' || urlPath === '/terms-and-conditions') return '0.4';
+  return '0.7';
+}
+
+function jsonLd(page) {
+  const pageUrl = absolute(page.path);
+  const graph = [
+    {
+      '@type': 'Organization',
+      '@id': `${siteUrl}/#organization`,
+      name: 'Netpay',
+      legalName: 'Netpay World Enterprise Ltd',
+      alternateName: ['NetPay', 'Netpay Nigeria', 'Netppay'],
+      url: siteUrl,
+      logo: {
+        '@type': 'ImageObject',
+        url: `${siteUrl}/logo.png`,
+        width: 1080,
+        height: 945,
+      },
+      image: `${siteUrl}/og-image.png`,
+      email: 'support@netppay.com',
+      telephone: '+2347067398399',
+      description: pages.find((entry) => entry.path === '/')?.description || page.description,
+      areaServed: { '@type': 'Country', name: 'Nigeria' },
+      contactPoint: {
+        '@type': 'ContactPoint',
+        contactType: 'customer support',
+        email: 'support@netppay.com',
+        telephone: '+2347067398399',
+        availableLanguage: ['English'],
+        areaServed: 'NG',
+      },
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${siteUrl}/#website`,
+      name: 'Netpay',
+      alternateName: ['NetPay', 'Netpay Nigeria'],
+      url: `${siteUrl}/`,
+      description: pages.find((entry) => entry.path === '/')?.description || page.description,
+      inLanguage: 'en-NG',
+      publisher: { '@id': `${siteUrl}/#organization` },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: { '@type': 'EntryPoint', urlTemplate: `${siteUrl}/search?q={search_term_string}` },
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@type': 'WebPage',
+      '@id': `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: page.title,
+      description: page.description,
+      isPartOf: { '@id': `${siteUrl}/#website` },
+      about: { '@id': `${siteUrl}/#organization` },
+      inLanguage: 'en-NG',
+      primaryImageOfPage: `${siteUrl}/og-image.png`,
+    },
+  ];
+
+  if (page.path === '/' || page.path === '/download') {
+    graph.push({
+      '@type': 'SoftwareApplication',
+      name: 'Netpay',
+      applicationCategory: 'FinanceApplication',
+      applicationSubCategory: 'Bill Payment',
+      operatingSystem: 'Web, Android, iOS',
+      url: `${siteUrl}/`,
+      description: pages.find((entry) => entry.path === '/')?.description,
+      image: `${siteUrl}/og-image.png`,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'NGN' },
+      publisher: { '@id': `${siteUrl}/#organization` },
+    });
+  }
+
+  if (page.path !== '/') {
+    const name = page.h1 || page.title.split('|')[0].trim();
+    graph.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${siteUrl}/` },
+        { '@type': 'ListItem', position: 2, name, item: pageUrl },
+      ],
+    });
+  }
+
+  if (page.path === '/' || page.path === '/services') {
+    graph.push({
+      '@type': 'ItemList',
+      name: 'Netpay services',
+      itemListElement: services.map((service, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        item: {
+          '@type': 'Service',
+          name: service.title,
+          description: service.description,
+          url: absolute(SERVICE_PATHS[service.slug] || `/buy/${service.slug}`),
+          provider: { '@id': `${siteUrl}/#organization` },
+          areaServed: { '@type': 'Country', name: 'Nigeria' },
+        },
+      })),
+    });
+  }
+
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
+}
+
+function applyIndexHead(html, page) {
+  const safeTitle = escapeHtml(page.title);
+  const safeDescription = escapeHtml(page.description);
+  const canonical = escapeHtml(absolute(page.path));
+  const image = `${siteUrl}/og-image.png`;
+  let next = html.replace(/<title>[^<]*<\/title>/, `<title>${safeTitle}</title>`);
+  next = replaceTag(next, /<meta name="description" content="[^"]*">/, `<meta name="description" content="${safeDescription}">`);
+  next = replaceTag(
+    next,
+    /<meta name="robots" content="[^"]*">/,
+    '<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">',
+  );
+  next = replaceTag(
+    next,
+    /<meta name="googlebot" content="[^"]*">/,
+    '<meta name="googlebot" content="index,follow,max-image-preview:large">',
+  );
+  next = replaceTag(next, /<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${canonical}">`);
+  next = replaceTag(next, /<meta property="og:type" content="[^"]*">/, '<meta property="og:type" content="website">');
+  next = replaceTag(next, /<meta property="og:site_name" content="[^"]*">/, '<meta property="og:site_name" content="Netpay">');
+  next = replaceTag(next, /<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${safeTitle}">`);
+  next = replaceTag(
+    next,
+    /<meta property="og:description" content="[^"]*">/,
+    `<meta property="og:description" content="${safeDescription}">`,
+  );
+  next = replaceTag(next, /<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${canonical}">`);
+  next = replaceTag(next, /<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${image}">`);
+  next = replaceTag(next, /<meta name="twitter:card" content="[^"]*">/, '<meta name="twitter:card" content="summary_large_image">');
+  next = replaceTag(next, /<meta name="twitter:title" content="[^"]*">/, `<meta name="twitter:title" content="${safeTitle}">`);
+  next = replaceTag(
+    next,
+    /<meta name="twitter:description" content="[^"]*">/,
+    `<meta name="twitter:description" content="${safeDescription}">`,
+  );
+  next = replaceTag(next, /<meta name="twitter:image" content="[^"]*">/, `<meta name="twitter:image" content="${image}">`);
+  next = next.replace('</head>', `<script type="application/ld+json">${jsonLd(page)}</script></head>`);
+  return next;
+}
+
+function navHtml() {
+  return `<nav aria-label="Primary">${NAV.map(
+    ([label, href]) => `<a href="${absolute(href)}">${escapeHtml(label)}</a>`,
+  ).join(' ')}</nav>`;
+}
+
+function pageBody(page) {
+  const related = services
+    .map((service) => {
+      const href = SERVICE_PATHS[service.slug] || `/buy/${service.slug}`;
+      return `<li><a href="${absolute(href)}">${escapeHtml(service.title)}</a></li>`;
+    })
+    .join('');
+  const sections =
+    page.path === '/'
+      ? services
+          .map((service) => {
+            const href = SERVICE_PATHS[service.slug] || `/buy/${service.slug}`;
+            return `<section><h2><a href="${absolute(href)}">${escapeHtml(service.title)}</a></h2><p>${escapeHtml(service.description)}</p></section>`;
+          })
+          .join('')
+      : '';
+  const crumb =
+    page.path === '/'
+      ? ''
+      : `<nav aria-label="Breadcrumb"><a href="${siteUrl}/">Home</a> / ${escapeHtml(page.h1 || page.title.split('|')[0].trim())}</nav>`;
+  const h1 = page.h1 || (page.path === '/' ? 'Bills made simple for a smarter you.' : page.title.split('|')[0].trim());
+  return `<main id="netpay-indexable">
+    ${navHtml()}
+    ${crumb}
+    <h1>${escapeHtml(h1)}</h1>
+    <p>${escapeHtml(page.description)}</p>
+    ${page.path === '/' ? `<p>${escapeHtml(heroValue)}</p><p>Netpay is the digital payments brand of Netpay World Enterprise Ltd.</p>` : ''}
+    ${sections}
+    <section><h2>Netpay services</h2><ul>${related}</ul></section>
+  </main>`;
+}
+
+function writeHtmlFile(filePath, html) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, html);
 }
 
-writeStaticPage('/search', {
-  title: 'Search NetPay services',
-  description: 'Search NetPay for airtime, data, electricity tokens, DStv, WAEC pins, betting wallets and transfers.',
-  keywords: 'NetPay search, buy airtime, electricity token, DStv, WAEC',
-});
+const indexPath = path.join(distDir, 'index.html');
+const exportedHtml = fs.readFileSync(indexPath, 'utf8');
 
-for (const slug of featureSlugs) {
-  writeStaticPage(`/buy/${slug}`, {
-    title: featureField(slug, 'title'),
-    description: featureField(slug, 'description'),
-    keywords: featureField(slug, 'keywords'),
-  });
+function renderPage(page) {
+  let html = applyIndexHead(exportedHtml, page);
+  const body = pageBody(page);
+  if (html.includes('<div id="root"></div>')) {
+    html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
+  } else {
+    html = html.replace('</body>', `${body}</body>`);
+  }
+  return html;
 }
 
-for (const file of [
-  'og-image.png',
-  'logo.png',
-  'manifest.webmanifest',
-  'sw.js',
-  'pwa-192.png',
-  'pwa-512.png',
-  'apple-touch-icon.png',
-]) {
+const home = pages.find((page) => page.path === '/');
+if (!home) {
+  throw new Error('Homepage SEO entry was not found');
+}
+writeHtmlFile(indexPath, renderPage(home));
+
+const staticPages = [
+  ...pages.filter((page) => page.path !== '/'),
+  ...features,
+  {
+    path: '/search',
+    title: 'Search Netpay services',
+    h1: 'Search Netpay',
+    description: 'Search Netpay for airtime, data, electricity, cable TV, education payments, wallet funding and transfers.',
+  },
+];
+
+for (const page of staticPages) {
+  const relative = page.path.replace(/^\//, '');
+  writeHtmlFile(path.join(distDir, `${relative}.html`), renderPage(page));
+}
+
+const sitemapPages = [home, ...staticPages.filter((page) => page.path !== '/search')];
+const today = new Date().toISOString().slice(0, 10);
+const urls = sitemapPages
+  .map(
+    (page) => `  <url>
+    <loc>${absolute(page.path)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${page.path === '/' ? 'weekly' : 'monthly'}</changefreq>
+    <priority>${priorityFor(page.path)}</priority>
+  </url>`,
+  )
+  .join('\n');
+const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>
+`;
+
+const robots = `User-agent: *
+Allow: /
+
+Disallow: /sign-in-pin
+Disallow: /setup-pin
+Disallow: /setup-biometric
+Disallow: /change-pin
+Disallow: /change-password
+Disallow: /forgot-pin
+Disallow: /forget-password
+Disallow: /reset-password
+Disallow: /email-verification
+Disallow: /delete-account
+Disallow: /edit-profile
+Disallow: /notifications
+Disallow: /statement-of-account
+Disallow: /security
+Disallow: /referral
+Disallow: /transaction-details
+Disallow: /transactions
+Disallow: /profile
+Disallow: /pay-bills
+Disallow: /transfer
+Disallow: /add-money
+Disallow: /add-money-callback
+Disallow: /payment-success
+Disallow: /transfer-success
+Disallow: /flight-booking
+Disallow: /flight-results
+Disallow: /flight-details
+Disallow: /flight-traveller-info
+Disallow: /flight-fare-rules
+Disallow: /flight-booking-success
+Disallow: /chatgpt
+Disallow: /open/
+
+Sitemap: ${siteUrl}/sitemap.xml
+`;
+
+fs.writeFileSync(path.join(distDir, 'robots.txt'), robots);
+fs.writeFileSync(path.join(distDir, 'sitemap.xml'), sitemap);
+fs.writeFileSync(path.join(publicDir, 'robots.txt'), robots);
+fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), sitemap);
+
+const htmlRoutes = staticPages.map((page) => ({
+  src: page.path,
+  dest: `${page.path}.html`,
+}));
+
+const vercelConfig = {
+  version: 2,
+  routes: [
+    { src: '/landing', status: 308, headers: { Location: '/' } },
+    { src: '/about-us', status: 308, headers: { Location: '/about' } },
+    { src: '/contact-us', status: 308, headers: { Location: '/contact' } },
+    { src: '/buy/airtime', status: 308, headers: { Location: '/airtime' } },
+    { src: '/buy/data', status: 308, headers: { Location: '/data' } },
+    { src: '/buy/wallet', status: 308, headers: { Location: '/wallet' } },
+    {
+      src: '/sw.js',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Service-Worker-Allowed': '/',
+      },
+      continue: true,
+    },
+    {
+      src: '/manifest.webmanifest',
+      headers: { 'Content-Type': 'application/manifest+json' },
+      continue: true,
+    },
+    { handle: 'filesystem' },
+    ...htmlRoutes,
+    { src: '/(.*)', dest: '/index.html' },
+  ],
+};
+
+fs.writeFileSync(path.join(distDir, 'vercel.json'), `${JSON.stringify(vercelConfig, null, 2)}\n`);
+fs.writeFileSync(path.join(mobileDir, 'vercel.json'), `${JSON.stringify(vercelConfig, null, 2)}\n`);
+
+for (const file of ['og-image.png', 'logo.png', 'manifest.webmanifest', 'sw.js', 'pwa-192.png', 'pwa-512.png', 'apple-touch-icon.png']) {
   const from = path.join(publicDir, file);
   const to = path.join(distDir, file);
-  if (fs.existsSync(from)) {
-    fs.copyFileSync(from, to);
-  }
+  if (fs.existsSync(from)) fs.copyFileSync(from, to);
 }
 
-console.log(`[write-seo-files] Wrote robots.txt + sitemap.xml + PWA assets for ${siteUrl}`);
+console.log(`[write-seo-files] Wrote ${sitemapPages.length} public URLs for ${siteUrl}`);

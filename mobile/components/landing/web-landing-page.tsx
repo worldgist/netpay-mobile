@@ -116,7 +116,7 @@ export function WebLandingPage() {
   };
 
   const goNav = (href: string) => {
-    if (href === '/landing') {
+    if (href === '/' || href === '/landing') {
       scrollTo('home');
       return;
     }
@@ -181,10 +181,15 @@ export function WebLandingPage() {
           <View style={[styles.hero, { width: contentWidth }]}>
             <View style={[styles.heroCopy, !isWide && styles.heroCopyNarrow]}>
               <ThemedText style={styles.eyebrow}>PAY EVERY BILL IN ONE PLACE</ThemedText>
-              <ThemedText style={styles.heroTitle}>
+              <ThemedText accessibilityRole="header" aria-level={1} style={styles.heroTitle}>
                 Bills made simple{'\n'}for a smarter you.
               </ThemedText>
               <ThemedText style={styles.heroSubtitle}>{LANDING_HERO_VALUE}</ThemedText>
+              <ThemedText style={styles.heroSubtitle}>
+                Netpay, from Netpay World Enterprise Ltd, is a Nigerian digital payments service for
+                airtime, mobile data, electricity, cable TV, education payments, wallet funding and
+                transfers.
+              </ThemedText>
 
               <View style={styles.heroValueBlock}>
                 <ThemedText style={styles.heroOfferLabel}>What NetPay offers</ThemedText>
@@ -339,7 +344,7 @@ export function WebLandingPage() {
                   </ThemedText>
                   <Pressable
                     style={styles.qrBlock}
-                    onPress={() => openUrl(siteUrl('/landing'))}
+                    onPress={() => openUrl(siteUrl('/'))}
                     accessibilityRole="link"
                     accessibilityLabel="Open NetPay landing page">
                     <LandingQrCode size={148} label="Scan to open landing page" />

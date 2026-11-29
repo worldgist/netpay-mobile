@@ -6,13 +6,26 @@ import { SeoHead } from '@/components/seo-head';
 import { FeatureSearch } from '@/components/landing/feature-search';
 import { LandingShell, goLandingLogin, useLandingLayout } from '@/components/landing/landing-shell';
 import { findSeoFeature, featurePath, SEO_FEATURES } from '@/constants/seo-features';
+import { SEO_PAGES, type SeoPageKey } from '@/constants/seo';
 import { LANDING_BRAND as BRAND } from '@/constants/landing';
 
-export default function BuyFeaturePage() {
+const SLUG_PAGE: Record<string, SeoPageKey> = {
+  airtime: 'airtime',
+  data: 'data',
+  electricity: 'electricity',
+  'cable-tv': 'cable',
+  education: 'education',
+  betting: 'betting',
+  wallet: 'wallet',
+  transfer: 'transfer',
+};
+
+export function ServiceLandingPage({ slug }: { slug: string }) {
   const router = useRouter();
-  const { feature } = useLocalSearchParams<{ feature?: string }>();
   const { contentWidth } = useLandingLayout();
-  const item = findSeoFeature(Array.isArray(feature) ? feature[0] : feature);
+  const item = findSeoFeature(slug);
+  const pageKey = SLUG_PAGE[slug] || 'services';
+  const seo = SEO_PAGES[pageKey];
 
   if (!item) {
     return <Redirect href="/services" />;
@@ -20,16 +33,18 @@ export default function BuyFeaturePage() {
 
   return (
     <LandingShell activeHref="/services">
-      <SeoHead
-        page="services"
-        path={featurePath(item.slug)}
-        title={item.title}
-        description={item.description}
-        keywords={item.keywords}
-      />
+      <SeoHead page={pageKey} title={seo.title} description={seo.description} keywords={seo.keywords} />
       <View style={[styles.page, { width: contentWidth }]}>
+        <View style={styles.crumbRow}>
+          <Pressable onPress={() => router.push('/' as never)}>
+            <ThemedText style={styles.crumbLink}>Home</ThemedText>
+          </Pressable>
+          <ThemedText style={styles.crumb}> / {item.navTitle}</ThemedText>
+        </View>
         <ThemedText style={styles.eyebrow}>NETPAY {item.navTitle.toUpperCase()}</ThemedText>
-        <ThemedText style={styles.title}>{item.navTitle}</ThemedText>
+        <ThemedText accessibilityRole="header" aria-level={1} style={styles.title}>
+          {item.navTitle}
+        </ThemedText>
         <ThemedText style={styles.summary}>{item.description}</ThemedText>
         <FeatureSearch initialQuery={item.navTitle} />
         <View style={styles.card}>
@@ -59,6 +74,23 @@ export default function BuyFeaturePage() {
   );
 }
 
+export default function BuyFeaturePage() {
+  const { feature } = useLocalSearchParams<{ feature?: string }>();
+  const slug = Array.isArray(feature) ? feature[0] : feature;
+  const item = findSeoFeature(slug);
+
+  if (!item) {
+    return <Redirect href="/services" />;
+  }
+
+  const canonical = featurePath(item.slug);
+  if (canonical !== `/buy/${item.slug}`) {
+    return <Redirect href={canonical as never} />;
+  }
+
+  return <ServiceLandingPage slug={item.slug} />;
+}
+
 const styles = StyleSheet.create({
   page: {
     alignSelf: 'center',
@@ -66,6 +98,19 @@ const styles = StyleSheet.create({
     paddingTop: 48,
     paddingBottom: 40,
     gap: 16,
+  },
+  crumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  crumb: {
+    color: BRAND.muted,
+    fontSize: 14,
+  },
+  crumbLink: {
+    color: BRAND.orangeDeep,
+    fontWeight: '700',
+    fontSize: 14,
   },
   eyebrow: {
     color: BRAND.orange,

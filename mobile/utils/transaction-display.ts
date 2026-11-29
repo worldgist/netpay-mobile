@@ -3,6 +3,7 @@ import { ImageSourcePropType } from 'react-native';
 export const NGN_LOGO: ImageSourcePropType = require('@/assets/images/ngn.png');
 
 export const FUND_WALLET_LABEL = 'Fund Wallet';
+export const WALLET_FUNDED_LABEL = 'Wallet Funded';
 
 type TransactionLike = {
   category?: string | null;
@@ -59,8 +60,8 @@ export function extractFundWalletBankName(transaction: TransactionLike) {
   return 'Bank Transfer';
 }
 
-export function getFundWalletDepositLabel(transaction: TransactionLike) {
-  return `${extractFundWalletBankName(transaction)} Deposit`;
+export function getFundWalletDepositLabel(_transaction?: TransactionLike) {
+  return WALLET_FUNDED_LABEL;
 }
 
 export function isFundWalletTransaction(transaction: TransactionLike) {

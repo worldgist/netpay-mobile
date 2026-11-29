@@ -16,7 +16,7 @@ import { SeoHead } from '@/components/seo-head';
 import { LandingShell, useLandingLayout } from '@/components/landing/landing-shell';
 import { useAuthSession } from '@/hooks/use-auth-session';
 import { useContentPage } from '@/hooks/use-content-page';
-import { SEO_PAGES, type SeoPageKey } from '@/constants/seo';
+import { type SeoPageKey } from '@/constants/seo';
 import { LANDING_BRAND as BRAND } from '@/constants/landing';
 
 type ContentPageScreenProps = {
@@ -40,7 +40,7 @@ const PAGE_TYPE_TO_HREF: Record<string, string> = {
   terms_conditions: '/terms-and-conditions',
   faq: '/faq',
   support: '/support',
-  about_us: '/about-us',
+  about_us: '/about',
 };
 
 export function ContentPageScreen({
@@ -75,11 +75,7 @@ export function ContentPageScreen({
   };
 
   const seo = seoKey ? (
-    <SeoHead
-      page={seoKey}
-      title={content?.title ? `${content.title} | NetPay` : SEO_PAGES[seoKey].title}
-      description={content?.meta_description || undefined}
-    />
+    <SeoHead page={seoKey} />
   ) : null;
 
   if (!ready) {
@@ -153,7 +149,9 @@ export function ContentPageScreen({
         <ThemedText style={styles.eyebrow}>
           {(eyebrow || fallbackTitle).toUpperCase()}
         </ThemedText>
-        <ThemedText style={styles.title}>{title}</ThemedText>
+        <ThemedText accessibilityRole="header" aria-level={1} style={styles.title}>
+          {title}
+        </ThemedText>
         {content?.meta_description ? (
           <ThemedText style={styles.subtitle}>{content.meta_description}</ThemedText>
         ) : (

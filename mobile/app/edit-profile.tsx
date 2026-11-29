@@ -123,7 +123,7 @@ export default function EditProfileScreen() {
           <View style={styles.fieldContainer}>
             <ThemedText style={styles.fieldLabel}>Full Name</ThemedText>
             <View style={styles.inputContainer}>
-              <MaterialIcons name="person" size={20} color="#999" style={styles.inputIcon} />
+              <MaterialIcons name="person" size={20} color="#FF7F00" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 value={fullName}
@@ -138,7 +138,7 @@ export default function EditProfileScreen() {
           <View style={styles.fieldContainer}>
             <ThemedText style={styles.fieldLabel}>Email Address</ThemedText>
             <View style={[styles.inputContainer, styles.disabledInput]}>
-              <MaterialIcons name="email" size={20} color="#999" style={styles.inputIcon} />
+              <MaterialIcons name="email" size={20} color="#FF7F00" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 value={email}
@@ -163,7 +163,7 @@ export default function EditProfileScreen() {
           <View style={styles.fieldContainer}>
             <ThemedText style={styles.fieldLabel}>Phone Number</ThemedText>
             <View style={styles.inputContainer}>
-              <MaterialIcons name="phone" size={20} color="#999" style={styles.inputIcon} />
+              <MaterialIcons name="phone" size={20} color="#FF7F00" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 value={phoneNumber}
@@ -285,16 +285,16 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 32,
     paddingHorizontal: Platform.OS === 'web' ? 18 : 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
     minHeight: Platform.OS === 'web' ? 64 : 56,
     height: Platform.OS === 'web' ? 64 : 56,
   },
   disabledInput: {
-    backgroundColor: '#F0F0F0',
+    backgroundColor: '#FFF6EE',
     opacity: 0.7,
   },
   inputIcon: {

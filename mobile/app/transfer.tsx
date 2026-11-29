@@ -438,7 +438,7 @@ export default function TransferScreen() {
             <View style={styles.inputGroup}>
               <ThemedText style={styles.inputLabel}>Recipient Email Address</ThemedText>
               <View style={styles.inputRow}>
-                <MaterialIcons name="email" size={20} color="#666" style={styles.inputIcon} />
+                <MaterialIcons name="email" size={20} color="#FF7F00" style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter recipient's email"
@@ -486,7 +486,7 @@ export default function TransferScreen() {
             <View style={styles.inputGroup}>
               <ThemedText style={styles.inputLabel}>Amount</ThemedText>
               <View style={styles.inputRow}>
-                <MaterialIcons name="payments" size={20} color="#666" style={styles.inputIcon} />
+                <MaterialIcons name="payments" size={20} color="#FF7F00" style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter amount"
@@ -700,7 +700,7 @@ const styles = StyleSheet.create({
   },
   balanceCard: {
     backgroundColor: '#FF7F00',
-    borderRadius: 12,
+    borderRadius: 28,
     padding: 24,
     marginHorizontal: 20,
     marginBottom: 24,
@@ -726,16 +726,13 @@ const styles = StyleSheet.create({
     lineHeight: 44,
   },
   inputSection: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 28,
     padding: 20,
     marginHorizontal: 20,
     marginBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 3,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   inputGroup: {
     marginBottom: 20,
@@ -749,12 +746,12 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    minHeight: 50,
+    backgroundColor: '#fff',
+    borderRadius: 32,
+    paddingHorizontal: 18,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
+    minHeight: 56,
   },
   inputIcon: {
     marginRight: 8,
@@ -764,12 +761,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#333',
     paddingVertical: 12,
+    // @ts-expect-error web-only
+    outlineStyle: Platform.OS === 'web' ? 'none' : undefined,
   },
   verifyButton: {
-    backgroundColor: '#E0E0E0',
+    backgroundColor: '#FF7F00',
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 20,
     marginLeft: 8,
     justifyContent: 'center',
     alignItems: 'center',
@@ -780,7 +779,7 @@ const styles = StyleSheet.create({
   verifyButtonText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#333',
+    color: '#fff',
   },
   recipientCard: {
     flexDirection: 'row',
@@ -813,10 +812,12 @@ const styles = StyleSheet.create({
   },
   feeInfo: {
     marginTop: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#F5F5F5',
-    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   feeInfoText: {
     fontSize: 12,
@@ -837,7 +838,7 @@ const styles = StyleSheet.create({
   },
   transferButton: {
     backgroundColor: '#FF7F00',
-    borderRadius: 12,
+    borderRadius: 32,
     paddingVertical: 16,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -857,11 +858,13 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   noteContainer: {
-    backgroundColor: '#E3F2FD',
-    borderRadius: 8,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 24,
     padding: 16,
     marginHorizontal: 20,
     marginBottom: 20,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
   },
   noteText: {
     fontSize: 12,

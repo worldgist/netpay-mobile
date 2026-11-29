@@ -1,40 +1,173 @@
 {
-  "buildCommand": "npx expo export -p web && node ./scripts/fix-expo-web-fonts.js && node ./scripts/write-seo-files.js",
-  "outputDirectory": "dist",
-  "installCommand": "npm install",
-  "framework": null,
-  "cleanUrls": true,
-  "headers": [
+  "version": 2,
+  "routes": [
     {
-      "source": "/sw.js",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
-        { "key": "Service-Worker-Allowed", "value": "/" }
-      ]
+      "src": "/landing",
+      "status": 308,
+      "headers": {
+        "Location": "/"
+      }
     },
     {
-      "source": "/manifest.webmanifest",
-      "headers": [
-        { "key": "Content-Type", "value": "application/manifest+json" }
-      ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/chatgpt/(.*)",
-      "destination": "/index.html"
+      "src": "/about-us",
+      "status": 308,
+      "headers": {
+        "Location": "/about"
+      }
     },
     {
-      "source": "/open/chatgpt-consent",
-      "destination": "/index.html"
+      "src": "/contact-us",
+      "status": 308,
+      "headers": {
+        "Location": "/contact"
+      }
     },
     {
-      "source": "/open/(.*)",
-      "destination": "/index.html"
+      "src": "/buy/airtime",
+      "status": 308,
+      "headers": {
+        "Location": "/airtime"
+      }
     },
     {
-      "source": "/((?!_expo/|assets/|robots\\.txt|sitemap\\.xml|og-image\\.png|logo\\.png|favicon\\.ico|manifest\\.webmanifest|sw\\.js|pwa-192\\.png|pwa-512\\.png|apple-touch-icon\\.png|buy/(?:airtime|data|electricity|cable-tv|education|betting|wallet|transfer)|search).*)",
-      "destination": "/index.html"
+      "src": "/buy/data",
+      "status": 308,
+      "headers": {
+        "Location": "/data"
+      }
+    },
+    {
+      "src": "/buy/wallet",
+      "status": 308,
+      "headers": {
+        "Location": "/wallet"
+      }
+    },
+    {
+      "src": "/sw.js",
+      "headers": {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Service-Worker-Allowed": "/"
+      },
+      "continue": true
+    },
+    {
+      "src": "/manifest.webmanifest",
+      "headers": {
+        "Content-Type": "application/manifest+json"
+      },
+      "continue": true
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/features",
+      "dest": "/features.html"
+    },
+    {
+      "src": "/services",
+      "dest": "/services.html"
+    },
+    {
+      "src": "/about",
+      "dest": "/about.html"
+    },
+    {
+      "src": "/contact",
+      "dest": "/contact.html"
+    },
+    {
+      "src": "/faq",
+      "dest": "/faq.html"
+    },
+    {
+      "src": "/privacy-policy",
+      "dest": "/privacy-policy.html"
+    },
+    {
+      "src": "/terms-and-conditions",
+      "dest": "/terms-and-conditions.html"
+    },
+    {
+      "src": "/support",
+      "dest": "/support.html"
+    },
+    {
+      "src": "/download",
+      "dest": "/download.html"
+    },
+    {
+      "src": "/airtime",
+      "dest": "/airtime.html"
+    },
+    {
+      "src": "/data",
+      "dest": "/data.html"
+    },
+    {
+      "src": "/buy/electricity",
+      "dest": "/buy/electricity.html"
+    },
+    {
+      "src": "/buy/cable-tv",
+      "dest": "/buy/cable-tv.html"
+    },
+    {
+      "src": "/buy/education",
+      "dest": "/buy/education.html"
+    },
+    {
+      "src": "/buy/betting",
+      "dest": "/buy/betting.html"
+    },
+    {
+      "src": "/wallet",
+      "dest": "/wallet.html"
+    },
+    {
+      "src": "/buy/transfer",
+      "dest": "/buy/transfer.html"
+    },
+    {
+      "src": "/features/instant-payments",
+      "dest": "/features/instant-payments.html"
+    },
+    {
+      "src": "/features/bank-level-security",
+      "dest": "/features/bank-level-security.html"
+    },
+    {
+      "src": "/features/one-secure-wallet",
+      "dest": "/features/one-secure-wallet.html"
+    },
+    {
+      "src": "/features/all-major-networks",
+      "dest": "/features/all-major-networks.html"
+    },
+    {
+      "src": "/features/nationwide-discos",
+      "dest": "/features/nationwide-discos.html"
+    },
+    {
+      "src": "/features/tv-exam-bills",
+      "dest": "/features/tv-exam-bills.html"
+    },
+    {
+      "src": "/features/transaction-history",
+      "dest": "/features/transaction-history.html"
+    },
+    {
+      "src": "/features/self-serve-24-7",
+      "dest": "/features/self-serve-24-7.html"
+    },
+    {
+      "src": "/search",
+      "dest": "/search.html"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/index.html"
     }
   ]
 }

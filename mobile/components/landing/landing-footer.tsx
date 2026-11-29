@@ -6,18 +6,29 @@ import { Social3DIcon, type Social3DVariant } from '@/components/landing/social-
 import { LANDING_BRAND as BRAND } from '@/constants/landing';
 
 const COMPANY_LINKS = [
-  { label: 'About NetPay', href: '/about-us' },
-  { label: 'Contact Us', href: '/contact-us' },
+  { label: 'About Netpay', href: '/about' },
+  { label: 'Contact', href: '/contact' },
   { label: 'Features', href: '/features' },
-  { label: 'Services', href: '/services' },
   { label: 'FAQ', href: '/faq' },
+  { label: 'Help and Support', href: '/support' },
+  { label: 'Download', href: '/download' },
+] as const;
+
+const SERVICE_LINKS = [
+  { label: 'Airtime', href: '/airtime' },
+  { label: 'Data', href: '/data' },
+  { label: 'Electricity', href: '/buy/electricity' },
+  { label: 'Cable TV', href: '/buy/cable-tv' },
+  { label: 'Education', href: '/buy/education' },
+  { label: 'Wallet', href: '/wallet' },
+  { label: 'Transfers', href: '/buy/transfer' },
 ] as const;
 
 const LEGAL_LINKS = [
-  { label: 'Terms & Conditions', href: '/terms-and-conditions' },
+  { label: 'Terms and Conditions', href: '/terms-and-conditions' },
   { label: 'Privacy Policy', href: '/privacy-policy' },
-  { label: 'Contact Us', href: '/contact-us' },
-  { label: 'Support', href: '/support' },
+  { label: 'Contact', href: '/contact' },
+  { label: 'Help and Support', href: '/support' },
 ] as const;
 
 const CONNECT_LINKS: {
@@ -50,7 +61,7 @@ export function LandingFooter({ onHomePress }: LandingFooterProps) {
       onHomePress();
       return;
     }
-    router.push('/landing' as never);
+    router.push('/' as never);
   };
 
   return (
@@ -89,6 +100,15 @@ export function LandingFooter({ onHomePress }: LandingFooterProps) {
             </View>
 
             <View style={styles.column}>
+              <ThemedText style={styles.columnTitle}>Services</ThemedText>
+              {SERVICE_LINKS.map((link) => (
+                <Pressable key={link.href} onPress={() => router.push(link.href as never)}>
+                  <ThemedText style={styles.columnLink}>{link.label}</ThemedText>
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.column}>
               <ThemedText style={styles.columnTitle}>Legal</ThemedText>
               {LEGAL_LINKS.map((link) => (
                 <Pressable key={link.href} onPress={() => router.push(link.href as never)}>
@@ -117,8 +137,8 @@ export function LandingFooter({ onHomePress }: LandingFooterProps) {
 
         <View style={[styles.bottomBar, !isWide && styles.bottomBarStack]}>
           <ThemedText style={[styles.copyright, !isWide && styles.centerText]}>
-            © {new Date().getFullYear()} NetPay. All rights reserved. Built in Lagos, powering
-            payments across Nigeria.
+            © {new Date().getFullYear()} Netpay World Enterprise Ltd. NetPay is the digital payments
+            service for Nigeria.
           </ThemedText>
           <ThemedText style={[styles.registration, !isWide && styles.centerText]}>
             Corporate Affairs Commission Registration: RN7062973.

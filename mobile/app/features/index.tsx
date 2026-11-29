@@ -24,7 +24,9 @@ export default function FeaturesPage() {
       <SeoHead page="features" />
       <View style={[styles.hero, { width: contentWidth }]}>
         <ThemedText style={styles.eyebrow}>FEATURES</ThemedText>
-        <ThemedText style={styles.title}>Built for speed, security and everyday ease.</ThemedText>
+        <ThemedText accessibilityRole="header" aria-level={1} style={styles.title}>
+          Built for speed, security and everyday ease.
+        </ThemedText>
         <ThemedText style={styles.subtitle}>
           Tap any feature below to see exactly how it works in NetPay — from wallet funding to bill
           payments and receipts.

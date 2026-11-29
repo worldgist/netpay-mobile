@@ -316,14 +316,7 @@ const getSuccessMessage = (txnCategory: string, txn: DetailTransaction, failed: 
         }) &&
         txn.type === 'credit'
       ) {
-        return `Your ${extractFundWalletBankName({
-          category: txnCategory,
-          serviceType: txn.serviceType,
-          description: txn.description,
-          provider: txn.provider,
-          type: txn.type,
-          metadata: txn.metadata,
-        })} deposit was successful.`;
+        return 'Your wallet was funded successfully.';
       }
       if (txn.type === 'credit') {
         return 'Your wallet was funded successfully.';

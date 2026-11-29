@@ -4,7 +4,7 @@ import { ThemedText } from '@/components/themed-text';
 import { NETPAY_SITE_URL, siteUrl } from '@/constants/site';
 
 /** Canonical landing URL encoded in the QR (opens marketing landing when scanned). */
-export const LANDING_QR_URL = siteUrl('/landing');
+export const LANDING_QR_URL = siteUrl('/');
 
 type LandingQrCodeProps = {
   size?: number;

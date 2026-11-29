@@ -34,14 +34,14 @@ export function LandingShell({ children, activeHref }: LandingShellProps) {
   };
 
   const goSignup = () => router.push('/auth/signup');
-  const goHome = () => router.push('/landing' as never);
+  const goHome = () => router.push('/' as never);
 
   const headerNav = useMemo(
     () =>
       LANDING_NAV_LINKS.map((link) => {
         const active =
           current === link.href ||
-          (link.href !== '/landing' && current.startsWith(link.href));
+          (link.href !== '/' && current.startsWith(link.href));
         return (
           <Pressable
             key={link.href}

@@ -27,7 +27,9 @@ export default function ServicesPage() {
       <SeoHead page="services" />
       <View style={[styles.hero, { width: contentWidth }]}>
         <ThemedText style={styles.eyebrow}>SERVICES</ThemedText>
-        <ThemedText style={styles.title}>Everything you need, in one place.</ThemedText>
+        <ThemedText accessibilityRole="header" aria-level={1} style={styles.title}>
+          Everything you need, in one place.
+        </ThemedText>
         <ThemedText style={styles.subtitle}>
           Pay airtime, data, electricity, cable TV, education, betting and more from a single secure
           wallet — with clear confirmations and receipts every time.

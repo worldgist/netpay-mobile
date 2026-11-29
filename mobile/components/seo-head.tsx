@@ -22,7 +22,7 @@ type SeoHeadProps = {
 
 export function SeoHead({ page, path, title, description, keywords }: SeoHeadProps) {
   const seo = resolveSeo(page, { title, description, keywords, path });
-  const pageJsonLd = jsonLdForPage(page);
+  const pageJsonLd = jsonLdForPage(page, seo.path);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -40,8 +40,18 @@ export function SeoHead({ page, path, title, description, keywords }: SeoHeadPro
     setContent('meta[name="twitter:title"]', seo.title);
     setContent('meta[name="twitter:description"]', seo.description);
     setContent('meta[name="twitter:image:alt"]', SEO_OG_IMAGE_ALT);
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical) canonical.setAttribute('href', seo.canonical);
+    const canonicals = document.querySelectorAll('link[rel="canonical"]');
+    if (canonicals.length === 0) {
+      const link = document.createElement('link');
+      link.rel = 'canonical';
+      link.href = seo.canonical;
+      document.head.appendChild(link);
+    } else {
+      canonicals.forEach((node, index) => {
+        if (index === 0) node.setAttribute('href', seo.canonical);
+        else node.parentElement?.removeChild(node);
+      });
+    }
   }, [seo.title, seo.description, seo.keywords, seo.canonical, seo.url]);
 
   return (

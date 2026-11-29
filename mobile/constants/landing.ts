@@ -17,11 +17,11 @@ export const LANDING_BRAND = {
 } as const;
 
 export const LANDING_NAV_LINKS = [
-  { label: 'Home', href: '/landing' },
-  { label: 'Features', href: '/features' },
+  { label: 'Home', href: '/' },
   { label: 'Services', href: '/services' },
-  { label: 'About', href: '/about-us' },
-  { label: 'Contact', href: '/contact-us' },
+  { label: 'About', href: '/about' },
+  { label: 'FAQ', href: '/faq' },
+  { label: 'Contact', href: '/contact' },
 ] as const;
 
 /** Hero copy under the main headline — core value + what NetPay offers. */
@@ -453,10 +453,11 @@ export const LANDING_SOCIAL_LINKS = [
 export const LANDING_FOOTER_LINKS = [
   { label: 'Features', href: '/features' },
   { label: 'Services', href: '/services' },
-  { label: 'About', href: '/about-us' },
-  { label: 'Contact Us', href: '/contact-us' },
+  { label: 'About Netpay', href: '/about' },
+  { label: 'Contact', href: '/contact' },
   { label: 'Privacy', href: '/privacy-policy' },
   { label: 'Terms', href: '/terms-and-conditions' },
   { label: 'FAQ', href: '/faq' },
-  { label: 'Support', href: '/support' },
+  { label: 'Help and Support', href: '/support' },
+  { label: 'Download', href: '/download' },
 ] as const;

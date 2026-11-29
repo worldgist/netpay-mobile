@@ -86,7 +86,7 @@ export default function SecurityScreen() {
                 </ThemedText>
               </View>
             </View>
-            <MaterialIcons name="chevron-right" size={24} color="#999" />
+            <MaterialIcons name="chevron-right" size={24} color="#FF7F00" />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -106,7 +106,7 @@ export default function SecurityScreen() {
                 </ThemedText>
               </View>
             </View>
-            <MaterialIcons name="chevron-right" size={24} color="#999" />
+            <MaterialIcons name="chevron-right" size={24} color="#FF7F00" />
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -152,10 +152,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    padding: 16,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 32,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
+    paddingVertical: 16,
+    paddingHorizontal: 18,
     marginBottom: 12,
+    minHeight: 72,
   },
   optionLeft: {
     flexDirection: 'row',

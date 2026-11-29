@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Platform, View, StyleSheet, ActivityIndicator } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, usePathname } from 'expo-router';
 import { WebLandingPage } from '@/components/landing/web-landing-page';
 import { AddToHomeScreenBanner } from '@/components/landing/add-to-home-screen';
 import { SeoHead } from '@/components/seo-head';
@@ -10,6 +10,7 @@ import { isStandalonePwa } from '@/utils/pwa';
 import { LANDING_BRAND as BRAND } from '@/constants/landing';
 
 export default function LandingScreen() {
+  const pathname = usePathname();
   const { ready, isAuthenticated } = useAuthSession();
 
   useEffect(() => {
@@ -24,6 +25,11 @@ export default function LandingScreen() {
   // Logged-in users stay in the app until logout.
   if (ready && isAuthenticated) {
     return <Redirect href="/(tabs)" />;
+  }
+
+  // The public homepage is /. Keep /landing as a permanent alias.
+  if (ready && pathname === '/landing') {
+    return <Redirect href="/" />;
   }
 
   if (!ready) {

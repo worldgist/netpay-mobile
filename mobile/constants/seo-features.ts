@@ -167,8 +167,19 @@ export const SEO_FEATURES: SeoFeature[] = [
   },
 ];
 
+const FEATURE_PATHS: Record<string, string> = {
+  airtime: '/airtime',
+  data: '/data',
+  electricity: '/buy/electricity',
+  'cable-tv': '/buy/cable-tv',
+  education: '/buy/education',
+  betting: '/buy/betting',
+  wallet: '/wallet',
+  transfer: '/buy/transfer',
+};
+
 export function featurePath(slug: string): string {
-  return `/buy/${slug}`;
+  return FEATURE_PATHS[slug] || `/buy/${slug}`;
 }
 
 export function findSeoFeature(slug: string | undefined | null): SeoFeature | undefined {
