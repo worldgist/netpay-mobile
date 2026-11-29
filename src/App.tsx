@@ -31,6 +31,7 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsAndConditions from "./pages/TermsAndConditions";
 import HrManager from "./pages/HrManager";
 import ComplianceOfficer from "./pages/ComplianceOfficer";
+import AdminAudits from "./pages/AdminAudits";
 import NotFound from "./pages/NotFound";
 import UserAuth from "./pages/user/UserAuth";
 import UserDashboard from "./pages/user/UserDashboard";
@@ -131,6 +132,7 @@ const App = () => (
         <Route path="/terms" element={<Navigate to="/auth" replace />} />
         <Route path="/faq" element={<Navigate to="/auth" replace />} />
         <Route path="/security" element={<Navigate to="/auth" replace />} />
+        <Route path="/audits" element={<AdminAudits />} />
         <Route path="/compliance" element={<ComplianceOfficer />} />
         <Route path="/admin/privacy" element={<PrivacyPolicy />} />
         <Route path="/admin/terms" element={<TermsAndConditions />} />

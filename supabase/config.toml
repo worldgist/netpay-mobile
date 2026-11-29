@@ -295,3 +295,6 @@ verify_jwt = true
 [functions.fetch-ai-audit-logs]
 verify_jwt = true
 
+[functions.fetch-admin-audits]
+verify_jwt = true
+

@@ -39,39 +39,129 @@ interface ElectricityTransaction {
 }
 
 export default function ElectricityPlans() {
-  const [vendingProvider, setVendingProvider] = useState<'vtpass' | 'mobilenig' | 'ebills' | 'flutterwave' | 'plustive'>('vtpass');
+  const [vendingProvider, setVendingProvider] = useState<'vtpass' | 'mobilenig'>('mobilenig');
   const [isUpdatingProvider, setIsUpdatingProvider] = useState(false);
   const [transactions, setTransactions] = useState<ElectricityTransaction[]>([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [transactionSearchQuery, setTransactionSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [isImportingPlustive, setIsImportingPlustive] = useState(false);
+  const [isImportingDiscos, setIsImportingDiscos] = useState(false);
   const { toast } = useToast();
 
-  const importPlustiveProducts = async () => {
-    setIsImportingPlustive(true);
+  const storeDiscoPlans = async (
+    rows: Array<{ provider: string; package_name: string; api_code: string; price: number }>,
+  ) => {
+    const seen = new Set<string>();
+    let stored = 0;
+    for (const row of rows) {
+      const apiCode = row.api_code.trim();
+      if (!apiCode || seen.has(apiCode)) continue;
+      seen.add(apiCode);
+      const payload = {
+        provider: row.provider,
+        package_name: row.package_name,
+        api_code: apiCode,
+        price: row.price,
+        original_price: row.price,
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      };
+      const { data: existing, error: lookupError } = await supabase
+        .from("electricity_plans")
+        .select("id")
+        .eq("api_code", apiCode)
+        .limit(1)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existing?.id) {
+        const { error } = await supabase.from("electricity_plans").update(payload).eq("id", existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("electricity_plans").insert(payload);
+        if (error) throw error;
+      }
+      stored += 1;
+    }
+    return stored;
+  };
+
+  const importDiscos = async () => {
+    setIsImportingDiscos(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Session expired. Please sign in again.");
-      const { data, error } = await supabase.functions.invoke("fetch-plustive-electricity-products", {
-        body: {},
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (error) throw error;
-      if (!data?.success) throw new Error(data?.error || "Failed to import Plustive electricity products");
-      const stored = data?.metadata?.stored ?? data?.data?.length ?? 0;
+      const headers = { Authorization: `Bearer ${session.access_token}` };
+      const vendorLabel = vendingProvider === "vtpass" ? "VTpass" : "MobileNig";
+
+      if (vendingProvider === "mobilenig") {
+        const { data, error } = await supabase.functions.invoke("fetch-electricity-packages", {
+          body: {},
+          headers,
+        });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+        const packages = Array.isArray(data?.packages) ? data.packages : [];
+        const rows = packages.length > 0
+          ? packages.map((pkg: { provider?: string; package_name?: string; api_code?: string; price?: number }) => ({
+              provider: String(pkg.provider || "DISCO"),
+              package_name: String(pkg.package_name || pkg.api_code || "Disco"),
+              api_code: String(pkg.api_code || ""),
+              price: Number(pkg.price) || 0,
+            }))
+          : [
+              ["IKEJA", "Ikeja Electricity", "AMA", "AMB"],
+              ["EKO", "Eko Electricity", "ANA", "ANB"],
+              ["ABUJA", "Abuja Electricity", "AHB", "AHA"],
+              ["KADUNA", "Kaduna Electricity", "AGB", "AGA"],
+              ["IBADAN", "Ibadan Electricity", "AEA", "AEB"],
+              ["KANO", "Kano Electricity", "AFA", "AFB"],
+              ["PORTHARCOURT", "Port-Harcourt Electricity", "ADB", "ADA"],
+              ["JOS", "Jos Electricity", "ACB", "ACA"],
+              ["BENIN", "Benin Electricity", "AAB", "AAA"],
+              ["YOLA", "Yola Electricity", "ALA", "ALB"],
+            ].flatMap(([provider, name, prepaid, postpaid]) => [
+              { provider, package_name: `${name} Prepaid`, api_code: prepaid, price: 0 },
+              { provider, package_name: `${name} Postpaid`, api_code: postpaid, price: 0 },
+            ]);
+        const stored = await storeDiscoPlans(rows);
+        toast({
+          title: "MobileNig discos imported",
+          description: `${stored} disco product${stored === 1 ? "" : "s"} stored.`,
+        });
+        return;
+      }
+
+      const stored = await storeDiscoPlans([
+        ["IKEJA", "Ikeja Electricity", "ikeja-electric"],
+        ["EKO", "Eko Electricity", "eko-electric"],
+        ["ABUJA", "Abuja Electricity", "abuja-electric"],
+        ["KADUNA", "Kaduna Electricity", "kaduna-electric"],
+        ["IBADAN", "Ibadan Electricity", "ibadan-electric"],
+        ["KANO", "Kano Electricity", "kano-electric"],
+        ["PORTHARCOURT", "Port Harcourt Electricity", "portharcourt-electric"],
+        ["JOS", "Jos Electricity", "jos-electric"],
+        ["BENIN", "Benin Electricity", "benin-electric"],
+        ["ENUGU", "Enugu Electricity", "enugu-electric"],
+        ["YOLA", "Yola Electricity", "yola-electric"],
+        ["ABA", "Aba Electricity", "aba-electric"],
+      ].map(([provider, name, apiCode]) => ({
+        provider,
+        package_name: name,
+        api_code: apiCode,
+        price: 0,
+      })));
       toast({
-        title: "Plustive electricity products imported",
+        title: `${vendorLabel} discos imported`,
         description: `${stored} disco product${stored === 1 ? "" : "s"} stored.`,
       });
     } catch (error: any) {
       toast({
         title: "Import failed",
-        description: error?.message || "Unable to import Plustive electricity products",
+        description: error?.message || "Unable to import electricity discos",
         variant: "destructive",
       });
     } finally {
-      setIsImportingPlustive(false);
+      setIsImportingDiscos(false);
     }
   };
 
@@ -100,11 +190,11 @@ export default function ElectricityPlans() {
             ? data.setting_value
             : (data.setting_value as { provider?: string; value?: string } | null)?.provider
               || (data.setting_value as { value?: string } | null)?.value;
-        const provider = normalizeVendingProvider(raw) || "vtpass";
-        const validProviders = ['vtpass', 'mobilenig', 'ebills', 'flutterwave', 'smeplug', 'plustive'];
+        const provider = normalizeVendingProvider(raw) || "mobilenig";
+        const validProviders = ['vtpass', 'mobilenig'];
         const selectedProvider = validProviders.includes(provider)
-          ? provider as 'vtpass' | 'mobilenig' | 'ebills' | 'flutterwave' | 'plustive'
-          : 'vtpass';
+          ? provider as 'vtpass' | 'mobilenig'
+          : 'mobilenig';
         console.log('Setting electricity vending provider to:', selectedProvider);
         setVendingProvider(selectedProvider);
       } else {
@@ -117,7 +207,7 @@ export default function ElectricityPlans() {
     }
   };
 
-  const updateElectricityProvider = async (newProvider: 'vtpass' | 'mobilenig' | 'ebills' | 'flutterwave' | 'plustive') => {
+  const updateElectricityProvider = async (newProvider: 'vtpass' | 'mobilenig') => {
     setIsUpdatingProvider(true);
     try {
       const { error } = await supabase
@@ -126,7 +216,7 @@ export default function ElectricityPlans() {
           setting_key: 'electricity_provider',
           setting_value: { provider: newProvider },
           setting_category: 'system',
-          description: 'Electricity vending provider: vtpass, mobilenig, ebills, flutterwave, or plustive'
+          description: 'Electricity vending provider: vtpass or mobilenig'
         }, {
           onConflict: 'setting_key'
         });
@@ -251,7 +341,7 @@ export default function ElectricityPlans() {
                   </Label>
                   <Select
                     value={vendingProvider}
-                    onValueChange={(value) => updateElectricityProvider(value as 'vtpass' | 'mobilenig' | 'ebills' | 'flutterwave' | 'plustive')}
+                    onValueChange={(value) => updateElectricityProvider(value as 'vtpass' | 'mobilenig')}
                     disabled={isUpdatingProvider}
                   >
                     <SelectTrigger id="vending-provider" className="w-[200px]">
@@ -260,8 +350,6 @@ export default function ElectricityPlans() {
                     <SelectContent>
                       <SelectItem value="vtpass">VTpass</SelectItem>
                       <SelectItem value="mobilenig">MobileNig</SelectItem>
-                      <SelectItem value="flutterwave">Flutterwave</SelectItem>
-                      <SelectItem value="plustive">Plustive</SelectItem>
                     </SelectContent>
                   </Select>
                   {isUpdatingProvider && (
@@ -273,12 +361,16 @@ export default function ElectricityPlans() {
                 </p>
                 <Button
                   variant="outline"
-                  onClick={importPlustiveProducts}
-                  disabled={isImportingPlustive}
+                  onClick={importDiscos}
+                  disabled={isImportingDiscos}
                   className="mt-4 flex items-center gap-2 w-fit"
                 >
-                  <RefreshCw className={`h-4 w-4 ${isImportingPlustive ? "animate-spin" : ""}`} />
-                  {isImportingPlustive ? "Importing…" : "Import Plustive discos"}
+                  <RefreshCw className={`h-4 w-4 ${isImportingDiscos ? "animate-spin" : ""}`} />
+                  {isImportingDiscos
+                    ? "Importing…"
+                    : vendingProvider === "vtpass"
+                      ? "Import VTpass discos"
+                      : "Import MobileNig discos"}
                 </Button>
               </CardContent>
             </Card>

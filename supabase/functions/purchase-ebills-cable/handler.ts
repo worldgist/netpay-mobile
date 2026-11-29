@@ -90,7 +90,7 @@ export async function handlePurchase(req: Request): Promise<Response> {
 
     const CHARGE_FEE_RATE = 0.02;
     const purchaseAmount = parsedPrice;
-    const chargeFee = purchaseAmount * CHARGE_FEE_RATE;
+    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
     const totalAmount = purchaseAmount + chargeFee;
 
     const { data: profile, error: profileError } = await supabase

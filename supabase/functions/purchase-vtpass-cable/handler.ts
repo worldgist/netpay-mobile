@@ -206,7 +206,7 @@ export async function handlePurchase(req: Request): Promise<Response> {
     
     // Calculate 2% charge fee
     const CHARGE_FEE_RATE = 0.02; // 2%
-    const chargeFee = purchaseAmount * CHARGE_FEE_RATE;
+    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
     const totalAmount = purchaseAmount + chargeFee;
 
     if (balanceBefore < totalAmount) {

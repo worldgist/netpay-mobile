@@ -6,6 +6,20 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+function electricityChargeFeeRate(description: string) {
+  return /ebills|e-bills/i.test(description) ? 0.02 : 0.1;
+}
+
+function electricityVendor(description: string) {
+  const text = description.toLowerCase();
+  if (text.includes("ebills") || text.includes("e-bills")) return "ebills";
+  if (text.includes("flutterwave")) return "flutterwave";
+  if (text.includes("plustive")) return "plustive";
+  if (text.includes("smeplug") || text.includes("sme plug")) return "smeplug";
+  if (text.includes("vtpass") || text.includes("vt pass")) return "vtpass";
+  return "mobilenig";
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
@@ -291,6 +305,8 @@ serve(async (req) => {
         const provider = providerMatch ? providerMatch[1] : 'UNKNOWN';
         const meterType = providerMatch && providerMatch[2] ? providerMatch[2] : 'PREPAID';
 
+        const totalAmount = Number(userTxn.amount) || 0;
+
         // Try to extract meter number, token, and amount from notification message
         let meterNumber = '';
         let token = null;
@@ -323,16 +339,12 @@ serve(async (req) => {
           meterNumber = 'UNKNOWN-' + userTxn.reference.substring(0, 8);
         }
 
-        // Calculate purchase amount and charge fee
-        // Use amount from userTxn if available, otherwise use extractedAmount from notification
-        const totalAmount = Number(userTxn.amount) || extractedAmount || 0;
-        
-        // Assuming 2% charge fee for eBills electricity (changed from 10% to 2% based on recent code)
-        const CHARGE_FEE_RATE = 0.02;
-        const purchaseAmount = totalAmount > 0 
-          ? Math.round((totalAmount / (1 + CHARGE_FEE_RATE)) * 100) / 100
+        const chargedTotal = totalAmount || extractedAmount || 0;
+        const chargeFeeRate = electricityChargeFeeRate(description);
+        const purchaseAmount = chargedTotal > 0
+          ? Math.round((chargedTotal / (1 + chargeFeeRate)) * 100) / 100
           : 0;
-        const chargeFee = Math.round((totalAmount - purchaseAmount) * 100) / 100;
+        const chargeFee = Math.round((chargedTotal - purchaseAmount) * 100) / 100;
 
         // Determine status - default to completed if we have a token, otherwise processing
         const status = token ? 'completed' : 'processing';
@@ -343,7 +355,7 @@ serve(async (req) => {
           meter_number: meterNumber,
           provider: provider,
           meter_type: meterType,
-          amount: totalAmount,
+          amount: chargedTotal,
           purchase_amount: purchaseAmount,
           charge_fee: chargeFee,
           balance_before: userTxn.balance_before || 0,
@@ -351,7 +363,7 @@ serve(async (req) => {
           status: status,
           reference: userTxn.reference,
           token: token,
-          vending_provider: 'ebills',
+          vending_provider: electricityVendor(description),
           performed_by: userTxn.user_id,
           created_at: userTxn.created_at, // Preserve original creation time
         };

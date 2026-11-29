@@ -226,6 +226,8 @@ function jsonLd(page) {
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
 }
 
+const GTM_SNIPPET = `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script><script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WNP9T7ZJ"></script>`;
+
 function applyIndexHead(html, page) {
   const safeTitle = escapeHtml(page.title);
   const safeDescription = escapeHtml(page.description);
@@ -262,7 +264,8 @@ function applyIndexHead(html, page) {
     `<meta name="twitter:description" content="${safeDescription}">`,
   );
   next = replaceTag(next, /<meta name="twitter:image" content="[^"]*">/, `<meta name="twitter:image" content="${image}">`);
-  next = next.replace('</head>', `<script type="application/ld+json">${jsonLd(page)}</script></head>`);
+  const gtm = next.includes('GTM-WNP9T7ZJ') ? '' : GTM_SNIPPET;
+  next = next.replace('</head>', `${gtm}<script type="application/ld+json">${jsonLd(page)}</script></head>`);
   return next;
 }
 

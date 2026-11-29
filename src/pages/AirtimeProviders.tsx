@@ -29,21 +29,17 @@ interface AirtimeProvider {
   created_at: string;
 }
 
-type AirtimeVendingProvider = 'smeplug' | 'ebills' | 'mobilenig' | 'flutterwave' | 'plustive';
+type AirtimeVendingProvider = 'smeplug' | 'mobilenig' | 'plustive';
 
 const AIRTIME_PROVIDER_LABELS: Record<AirtimeVendingProvider, string> = {
   smeplug: 'SMEPLUG',
-  ebills: 'Other',
   mobilenig: 'MobileNig',
-  flutterwave: 'Flutterwave',
   plustive: 'Plustive',
 };
 
 const VALID_AIRTIME_PROVIDERS: AirtimeVendingProvider[] = [
   'smeplug',
-  'ebills',
   'mobilenig',
-  'flutterwave',
   'plustive',
 ];
 
@@ -117,7 +113,7 @@ const AirtimeProviders = () => {
           setting_key: 'airtime_provider',
           setting_value: { provider: newProvider },
           setting_category: 'system',
-          description: 'Airtime vending provider: smeplug, ebills, mobilenig, flutterwave, or plustive',
+          description: 'Airtime vending provider: smeplug, mobilenig, or plustive',
         }, { onConflict: 'setting_key' });
 
       if (error) throw error;
@@ -426,47 +422,6 @@ const AirtimeProviders = () => {
     }
   };
 
-  const fetchEbillsProvidersFromAPI = async () => {
-    setIsFetching(true);
-    try {
-      const ebillsNetworks = [
-        { network_name: 'MTN', api_code: 'mtn', min_amount: 10, max_amount: 50000 },
-        { network_name: 'Airtel', api_code: 'airtel', min_amount: 50, max_amount: 50000 },
-        { network_name: 'Glo', api_code: 'glo', min_amount: 50, max_amount: 50000 },
-        { network_name: '9Mobile', api_code: '9mobile', min_amount: 50, max_amount: 50000 },
-      ];
-
-      const providersToInsert = ebillsNetworks.map((provider) => ({
-        ...provider,
-        commission: 0,
-        is_active: true,
-      }));
-
-      const { error: insertError } = await supabase
-        .from('airtime_providers')
-        .upsert(providersToInsert, { onConflict: 'api_code', ignoreDuplicates: false });
-
-      if (insertError) throw insertError;
-
-      await fetchProviders();
-      setIsImportDialogOpen(false);
-
-      toast({
-        title: 'Success',
-        description: `Imported ${providersToInsert.length} airtime providers`,
-      });
-    } catch (error: any) {
-      console.error('Error importing eBills airtime providers:', error);
-      toast({
-        title: 'Error',
-        description: error.message || 'Failed to import airtime providers',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsFetching(false);
-    }
-  };
-
   const fetchPlustiveProvidersFromAPI = async () => {
     setIsFetching(true);
     try {
@@ -510,43 +465,6 @@ const AirtimeProviders = () => {
     }
   };
 
-  const fetchFlutterwaveProvidersFromAPI = async () => {
-    setIsFetching(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('fetch-flutterwave-airtime-billers');
-      if (error) {
-        throw new Error(data?.error || error.message || 'Failed to fetch Flutterwave airtime billers');
-      }
-
-      if (!data?.success || !Array.isArray(data?.data) || !data.data.length) {
-        toast({
-          title: 'No Providers Found',
-          description: data?.error || 'Flutterwave returned no airtime billers.',
-          variant: 'destructive',
-        });
-        return;
-      }
-
-      await fetchProviders();
-      setIsImportDialogOpen(false);
-
-      const storedCount = data.metadata?.stored ?? data.data.length;
-      toast({
-        title: 'Success',
-        description: `Saved ${storedCount} airtime provider${storedCount === 1 ? '' : 's'} to the database from Flutterwave`,
-      });
-    } catch (error: any) {
-      console.error('Error importing Flutterwave airtime providers:', error);
-      toast({
-        title: 'Error',
-        description: error.message || 'Failed to import Flutterwave airtime providers',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsFetching(false);
-    }
-  };
-
   const deleteProvider = async (id: string) => {
     try {
       const { error } = await supabase
@@ -571,13 +489,9 @@ const AirtimeProviders = () => {
     }
   };
 
-  const apiCodeLabel = airtimeProvider === 'flutterwave'
-    ? 'Bill Code (biller|item|network)'
-    : 'API Code';
+  const apiCodeLabel = 'API Code';
 
-  const apiCodePlaceholder = airtimeProvider === 'flutterwave'
-    ? 'e.g., BIL099|AT099|MTN'
-    : airtimeProvider === 'plustive'
+  const apiCodePlaceholder = airtimeProvider === 'plustive'
       ? 'Plustive network id'
       : airtimeProvider === 'mobilenig'
         ? 'e.g., MTN'
@@ -618,7 +532,6 @@ const AirtimeProviders = () => {
                       <SelectContent>
                         <SelectItem value="smeplug">SMEPLUG</SelectItem>
                         <SelectItem value="mobilenig">MobileNig</SelectItem>
-                        <SelectItem value="flutterwave">Flutterwave</SelectItem>
                         <SelectItem value="plustive">Plustive</SelectItem>
                       </SelectContent>
                     </Select>
@@ -643,31 +556,13 @@ const AirtimeProviders = () => {
                       </DialogHeader>
                       <div className="space-y-4 py-4">
                         <p className="text-sm text-muted-foreground">
-                          {airtimeProvider === 'flutterwave'
-                              ? 'Import airtime billers from Flutterwave (MTN, Airtel, Glo, 9Mobile) with biller and item codes.'
-                              : airtimeProvider === 'plustive'
+                          {airtimeProvider === 'plustive'
                                 ? 'Import airtime networks from Plustive (MTN, Airtel, Glo, 9Mobile) with their network IDs.'
                                 : airtimeProvider === 'mobilenig'
                                   ? `Network providers for ${AIRTIME_PROVIDER_LABELS[airtimeProvider]} must be added manually.`
                                   : 'Import network providers from SMEPLUG using SMEPLUG_SECRET_KEY.'}
                         </p>
-                        {airtimeProvider === 'flutterwave' ? (
-                          <Button
-                            onClick={() => fetchFlutterwaveProvidersFromAPI()}
-                            disabled={isFetching}
-                            className="w-full"
-                            variant="outline"
-                          >
-                            {isFetching ? (
-                              <>
-                                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                                Fetching...
-                              </>
-                            ) : (
-                              'Import from Flutterwave'
-                            )}
-                          </Button>
-                        ) : airtimeProvider === 'plustive' ? (
+                        {airtimeProvider === 'plustive' ? (
                           <Button
                             onClick={() => fetchPlustiveProvidersFromAPI()}
                             disabled={isFetching}
@@ -810,9 +705,7 @@ const AirtimeProviders = () => {
               <CardHeader>
                 <CardTitle>Airtime Providers</CardTitle>
                 <CardDescription>
-                  {airtimeProvider === 'flutterwave'
-                    ? 'Configure Flutterwave airtime networks. Import billers from Flutterwave or enter biller|item codes manually. Set FLUTTERWAVE_SECRET_KEY in Supabase secrets.'
-                    : airtimeProvider === 'plustive'
+                  {airtimeProvider === 'plustive'
                       ? 'Configure Plustive airtime networks. Import networks from Plustive or enter a network ID manually.'
                       : 'Configure airtime providers and their commission rates'}
                 </CardDescription>

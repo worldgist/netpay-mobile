@@ -36,7 +36,7 @@ interface CableTvTransaction {
   } | null;
 }
 
-type CableVendingProvider = 'mobilenig' | 'ebills' | 'vtpass' | 'flutterwave' | 'plustive';
+type CableVendingProvider = 'mobilenig' | 'vtpass';
 
 export default function CableTvPlans() {
   const [vendingProvider, setVendingProvider] = useState<CableVendingProvider>('mobilenig');
@@ -45,33 +45,99 @@ export default function CableTvPlans() {
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [transactionSearchQuery, setTransactionSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [isImportingPlustive, setIsImportingPlustive] = useState(false);
+  const [isImportingPackages, setIsImportingPackages] = useState(false);
   const { toast } = useToast();
 
-  const importPlustivePackages = async () => {
-    setIsImportingPlustive(true);
+  const storeCablePlans = async (
+    vendor: CableVendingProvider,
+    rows: Array<{ provider?: string; package_name?: string; api_code?: string; price?: number }>,
+  ) => {
+    const table = supabase.from("cable_tv_plans") as any;
+    const seen = new Set<string>();
+    let stored = 0;
+    for (const row of rows) {
+      const apiCode = String(row.api_code || "").trim();
+      const provider = String(row.provider || "").trim().toUpperCase();
+      const packageName = String(row.package_name || "").trim();
+      const price = Number(row.price) || 0;
+      if (!apiCode || !provider || !packageName || price <= 0) continue;
+      const key = `${provider}:${apiCode}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const { data: existing, error: lookupError } = await table
+        .select("id, price, custom_price")
+        .eq("vending_provider", vendor)
+        .eq("api_code", apiCode)
+        .limit(1)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+
+      const hasCustom = existing?.custom_price != null && Number(existing.custom_price) > 0;
+      const payload = {
+        provider,
+        package_name: packageName,
+        api_code: apiCode,
+        original_price: price,
+        vending_provider: vendor,
+        is_active: true,
+        price: hasCustom ? Number(existing.price) : price,
+        updated_at: new Date().toISOString(),
+      };
+      if (existing?.id) {
+        const { error } = await table.update(payload).eq("id", existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await table.insert(payload);
+        if (error) throw error;
+      }
+      stored += 1;
+    }
+    return stored;
+  };
+
+  const importPackages = async () => {
+    setIsImportingPackages(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Session expired. Please sign in again.");
-      const { data, error } = await supabase.functions.invoke("fetch-plustive-cable-packages", {
-        body: {},
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (error) throw error;
-      if (!data?.success) throw new Error(data?.error || "Failed to import Plustive cable packages");
-      const stored = data?.metadata?.stored ?? data?.data?.length ?? 0;
+      const headers = { Authorization: `Bearer ${session.access_token}` };
+      const vendorLabel = vendingProvider === "vtpass" ? "VTpass" : "MobileNig";
+
+      const functionName = vendingProvider === "vtpass"
+        ? "fetch-vtpass-cable-packages"
+        : "fetch-mobilenig-cable-packages";
+      const bouquets = ["DSTV", "GOTV", "STARTIMES"];
+      let stored = 0;
+      const failures: string[] = [];
+      for (const bouquet of bouquets) {
+        const { data, error } = await supabase.functions.invoke(functionName, {
+          body: { provider: bouquet, vending_provider: vendingProvider },
+          headers,
+        });
+        if (error || !data?.success) {
+          failures.push(`${bouquet}: ${data?.error || error?.message || "failed"}`);
+          continue;
+        }
+        stored += await storeCablePlans(vendingProvider, Array.isArray(data?.data) ? data.data : []);
+      }
+      if (stored === 0) {
+        throw new Error(failures[0] || `No ${vendorLabel} cable packages returned`);
+      }
       toast({
-        title: "Plustive cable packages imported",
-        description: `${stored} package${stored === 1 ? "" : "s"} stored for DSTV, GOtv, and StarTimes.`,
+        title: `${vendorLabel} packages imported`,
+        description: failures.length
+          ? `${stored} package${stored === 1 ? "" : "s"} stored. ${failures.join("; ")}`
+          : `${stored} package${stored === 1 ? "" : "s"} stored for DSTV, GOtv, and StarTimes.`,
       });
     } catch (error: any) {
       toast({
         title: "Import failed",
-        description: error?.message || "Unable to import Plustive cable packages",
+        description: error?.message || "Unable to import cable packages",
         variant: "destructive",
       });
     } finally {
-      setIsImportingPlustive(false);
+      setIsImportingPackages(false);
     }
   };
 
@@ -90,7 +156,7 @@ export default function CableTvPlans() {
 
       if (error) {
         console.error('Error fetching cable provider setting:', error);
-        setVendingProvider('ebills');
+        setVendingProvider('mobilenig');
         return;
       }
 
@@ -101,7 +167,7 @@ export default function CableTvPlans() {
             : (data.setting_value as { provider?: string; value?: string } | null)?.provider
               || (data.setting_value as { value?: string } | null)?.value;
         const normalizedProvider = normalizeVendingProvider(raw);
-        const validProviders: CableVendingProvider[] = ['ebills', 'mobilenig', 'vtpass', 'flutterwave', 'plustive'];
+        const validProviders: CableVendingProvider[] = ['mobilenig', 'vtpass'];
         const selectedProvider = validProviders.includes(normalizedProvider as CableVendingProvider)
           ? (normalizedProvider as CableVendingProvider)
           : 'mobilenig';
@@ -113,7 +179,7 @@ export default function CableTvPlans() {
       }
     } catch (error) {
       console.error('Error fetching cable provider setting:', error);
-      setVendingProvider('ebills');
+      setVendingProvider('mobilenig');
     }
   };
 
@@ -167,7 +233,7 @@ export default function CableTvPlans() {
             setting_key: 'cable_provider',
             setting_value: { provider: newProvider },
             setting_category: 'system',
-            description: 'Cable TV vending provider: mobilenig, ebills, flutterwave, or plustive'
+            description: 'Cable TV vending provider: mobilenig or vtpass'
           })
           .select();
       }
@@ -248,14 +314,8 @@ export default function CableTvPlans() {
     switch (provider) {
       case 'mobilenig':
         return 'MobileNig';
-      case 'ebills':
-        return 'Other';
       case 'vtpass':
         return 'VTPass';
-      case 'flutterwave':
-        return 'Flutterwave';
-      case 'plustive':
-        return 'Plustive';
       default:
         return provider.toUpperCase();
     }
@@ -265,14 +325,8 @@ export default function CableTvPlans() {
     switch (provider) {
       case 'mobilenig':
         return 'MobileNig API - Enterprise cable TV service provider';
-      case 'ebills':
-        return 'Cable packages, verification, and purchases';
       case 'vtpass':
         return 'VTPass API — cable packages, verification, and purchases';
-      case 'flutterwave':
-        return 'Flutterwave API — bill payment vending for cable TV subscriptions';
-      case 'plustive':
-        return 'Plustive Impact API — DSTV, GOtv, StarTimes via prepaid wallet';
       default:
         return '';
     }
@@ -357,18 +411,6 @@ export default function CableTvPlans() {
                           <span className="text-xs text-muted-foreground">VTPass cable API</span>
                         </div>
                       </SelectItem>
-                      <SelectItem value="flutterwave">
-                        <div className="flex flex-col">
-                          <span>Flutterwave</span>
-                          <span className="text-xs text-muted-foreground">Bill payment vending</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="plustive">
-                        <div className="flex flex-col">
-                          <span>Plustive</span>
-                          <span className="text-xs text-muted-foreground">Plustive Impact prepaid wallet</span>
-                        </div>
-                      </SelectItem>
                     </SelectContent>
                   </Select>
                   {isUpdatingProvider && (
@@ -396,12 +438,16 @@ export default function CableTvPlans() {
                 </p>
                 <Button
                   variant="outline"
-                  onClick={importPlustivePackages}
-                  disabled={isImportingPlustive}
+                  onClick={importPackages}
+                  disabled={isImportingPackages}
                   className="flex items-center gap-2 w-fit"
                 >
-                  <RefreshCw className={`h-4 w-4 ${isImportingPlustive ? "animate-spin" : ""}`} />
-                  {isImportingPlustive ? "Importing…" : "Import Plustive packages"}
+                  <RefreshCw className={`h-4 w-4 ${isImportingPackages ? "animate-spin" : ""}`} />
+                  {isImportingPackages
+                    ? "Importing…"
+                    : vendingProvider === "vtpass"
+                      ? "Import VTpass packages"
+                      : "Import MobileNig packages"}
                 </Button>
               </CardContent>
             </Card>

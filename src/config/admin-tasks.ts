@@ -32,6 +32,7 @@ export const ADMIN_TASKS: AdminTask[] = [
   { key: "support", title: "Live Support", path: "/support-admin", section: "Support & Comms" },
   { key: "notifications", title: "Notifications", path: "/notifications", section: "Support & Comms" },
   { key: "email_notifications", title: "Email Notifications", path: "/email-notifications", section: "Support & Comms" },
+  { key: "audits", title: "Audits", path: "/audits", section: "Administration" },
   { key: "compliance", title: "Compliance", path: "/compliance", section: "Administration" },
   { key: "content", title: "Content", path: "/content", section: "Administration" },
   { key: "settings", title: "Settings", path: "/settings", section: "Administration" },

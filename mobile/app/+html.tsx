@@ -69,6 +69,15 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="twitter:image" content={SEO_OG_IMAGE} />
         <meta name="twitter:image:alt" content={SEO_OG_IMAGE_ALT} />
 
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());`,
+          }}
+        />
+        <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WNP9T7ZJ" />
+
         <script type="application/ld+json">{JSON.stringify(organizationJsonLd())}</script>
         <script type="application/ld+json">{JSON.stringify(websiteJsonLd())}</script>
         <script type="application/ld+json">{JSON.stringify(softwareApplicationJsonLd())}</script>

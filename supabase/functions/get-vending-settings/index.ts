@@ -1,10 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  DEFAULT_VENDING_PROVIDERS,
   VENDING_SETTING_KEYS,
-  extractProviderValue,
-  normalizeVendingProvider,
+  resolveVendingProvider,
 } from "../_shared/vending-settings.ts";
 
 const CORS_HEADERS = {
@@ -43,8 +41,7 @@ serve(async (req) => {
     }
 
     const resolve = (key: (typeof VENDING_SETTING_KEYS)[number]) =>
-      normalizeVendingProvider(extractProviderValue(settingsMap.get(key)?.value)) ||
-      DEFAULT_VENDING_PROVIDERS[key];
+      resolveVendingProvider(settingsMap.get(key)?.value, key);
 
     const providers = {
       airtime: resolve("airtime_provider"),

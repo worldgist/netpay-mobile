@@ -108,7 +108,7 @@ const inferPlanType = (planName: string, explicitType?: string | null) => {
   return 'SME';
 };
 
-type DataVendingProvider = 'smeplug' | 'mobilenig' | 'ebills' | 'flutterwave' | 'plustive';
+type DataVendingProvider = 'smeplug' | 'mobilenig' | 'plustive';
 
 const DataPlans = () => {
   const navigate = useNavigate();
@@ -355,8 +355,8 @@ const DataPlans = () => {
           provider = 'smeplug'; // Default fallback
         }
         
-        const normalizedProvider = provider === 'ebills.africa' ? 'ebills' : provider;
-        const validProviders: DataVendingProvider[] = ['smeplug', 'mobilenig', 'ebills', 'flutterwave', 'plustive'];
+        const normalizedProvider = provider === 'ebills.africa' ? 'ebills' : provider === 'flutter-wave' || provider === 'flw' ? 'flutterwave' : provider;
+        const validProviders: DataVendingProvider[] = ['smeplug', 'mobilenig', 'plustive'];
         const selectedProvider = validProviders.includes(normalizedProvider as DataVendingProvider)
           ? normalizedProvider as DataVendingProvider
           : 'smeplug';
@@ -491,7 +491,7 @@ const DataPlans = () => {
           setting_key: 'data_provider',
           setting_value: { provider: newProvider },
           setting_category: 'system',
-          description: 'Data vending provider: smeplug, mobilenig, ebills, flutterwave, or plustive'
+          description: 'Data vending provider: smeplug, mobilenig, or plustive'
         }, {
           onConflict: 'setting_key'
         });
@@ -824,21 +824,6 @@ const DataPlans = () => {
           }
           const normalizedNetworkName = network.name.trim().toUpperCase();
           requestBody = mobilenigActions.dataPlans(normalizedNetworkName);
-          break;
-        case 'ebills.africa':
-        case 'ebills':
-          functionName = 'fetch-ebills-data-plans';
-          if (!network.name || !network.name.trim()) {
-            throw new Error('Network name is required.');
-          }
-          requestBody = { network: network.name.trim().toUpperCase() };
-          break;
-        case 'flutterwave':
-          functionName = 'fetch-ebills-data-plans';
-          if (!network.name || !network.name.trim()) {
-            throw new Error('Network name is required for Flutterwave data import.');
-          }
-          requestBody = { network: network.name.trim().toUpperCase() };
           break;
         case 'plustive':
           functionName = 'fetch-plustive-data-plans';
@@ -1241,8 +1226,6 @@ const DataPlans = () => {
             } else if (dataProvider === 'plustive') {
               planObj.plustive_code = bareApiCode;
               planObj.api_code = bareApiCode;
-            } else if (dataProvider === 'ebills' || dataProvider === 'flutterwave') {
-              planObj.api_code = bareApiCode;
             }
 
             // Extract plan type and size if available
@@ -1357,12 +1340,6 @@ const DataPlans = () => {
               if (!matchingPlan.api_code || matchingPlan.api_code !== newPlan.api_code) {
                 updates.api_code = newPlan.api_code;
               }
-            } else if ((dataProvider === 'ebills' || dataProvider === 'flutterwave') && newPlan.api_code) {
-              if (!matchingPlan.api_code || matchingPlan.api_code !== newPlan.api_code) {
-                updates.api_code = newPlan.api_code;
-              }
-              updates.provider = dataProvider;
-              updates.network = normalizedNetwork;
             }
 
             if (matchingPlan.provider !== dataProvider) {
@@ -1993,7 +1970,6 @@ const DataPlans = () => {
                       <SelectContent>
                         <SelectItem value="smeplug">SMEPLUG</SelectItem>
                         <SelectItem value="mobilenig">MobileNig</SelectItem>
-                        <SelectItem value="flutterwave">Flutterwave</SelectItem>
                         <SelectItem value="plustive">Plustive</SelectItem>
                       </SelectContent>
                     </Select>

@@ -159,6 +159,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
 
     const userCharged = dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price;
     const userChargedAmount = Number(userCharged) || 0;
+    const apiCostAmount = Number(dataPlan.original_price ?? dataPlan.price) || 0;
+    const adminRevenue = Math.round((userChargedAmount - apiCostAmount) * 100) / 100;
 
     if (!isDemoUser && balanceBefore < userChargedAmount) {
       return new Response(
@@ -230,6 +232,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
         plan_name: params.planLabel ?? planName,
         plan_validity: dataPlan.validity || 'N/A',
         amount: params.amount ?? userChargedAmount,
+        api_cost: apiCostAmount,
+        admin_revenue: adminRevenue,
         balance_before: params.balanceBeforeValue,
         balance_after: params.balanceAfterValue,
         status: params.status,
@@ -240,9 +244,9 @@ export async function handlePurchase(req: Request): Promise<Response> {
         performed_by: user.id,
       };
       const { error } = await supabase.from('data_transactions').insert(row);
-      if (error && /vending_provider/i.test(error.message || '')) {
-        const { vending_provider: _vendor, ...withoutVendor } = row;
-        await supabase.from('data_transactions').insert(withoutVendor);
+      if (error && /vending_provider|api_cost|admin_revenue/i.test(error.message || '')) {
+        const { vending_provider: _vendor, api_cost: _cost, admin_revenue: _revenue, ...withoutOptional } = row;
+        await supabase.from('data_transactions').insert(withoutOptional);
       }
     };
 

@@ -124,7 +124,10 @@ export async function handlePurchase(req: Request): Promise<Response> {
       });
     }
 
-    const planAmount = Number(dataPlan.price) || 0;
+    const userCharged = Number(dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price) || 0;
+    const apiCostAmount = Number(dataPlan.original_price ?? dataPlan.price) || 0;
+    const adminRevenue = Math.round((userCharged - apiCostAmount) * 100) / 100;
+    const planAmount = userCharged;
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";
     const reference = await plustiveClientReference(req, body, user.id, "data");
@@ -264,20 +267,23 @@ export async function handlePurchase(req: Request): Promise<Response> {
       plan_id: planId,
       plan_name: planName,
       amount: planAmount,
+      api_cost: apiCostAmount,
+      admin_revenue: adminRevenue,
       balance_before: debitResult?.balanceBefore ?? balanceBefore,
       balance_after: debitResult?.balanceAfter ?? balanceBefore - planAmount,
       status: mapPlustiveStatus(("status" in purchaseResult && purchaseResult.status) || "Success") === "pending"
         ? "pending"
         : "success",
       reference,
+      provider: "plustive",
       vendor: "plustive",
       vending_provider: "plustive",
       performed_by: user.id,
       api_response: storedPurchase,
     };
     const { error: dataInsertError } = await supabase.from("data_transactions").insert(dataRow);
-    if (dataInsertError && /vending_provider|api_response/i.test(dataInsertError.message || "")) {
-      const { vending_provider: _v, api_response: _a, ...minimal } = dataRow;
+    if (dataInsertError && /vending_provider|api_response|api_cost|admin_revenue/i.test(dataInsertError.message || "")) {
+      const { vending_provider: _v, api_response: _a, api_cost: _c, admin_revenue: _r, ...minimal } = dataRow;
       await supabase.from("data_transactions").insert(minimal);
     }
 

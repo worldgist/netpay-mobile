@@ -41,7 +41,7 @@ interface EducationTransaction {
   } | null;
 }
 
-const VENDOR_PROVIDERS = ["mobilenig", "vtpass", "smeplug", "plustive"] as const;
+const VENDOR_PROVIDERS = ["mobilenig", "vtpass", "smeplug"] as const;
 
 export default function EducationServices() {
   const [vendingProvider, setVendingProvider] = useState<(typeof VENDOR_PROVIDERS)[number]>("mobilenig");
@@ -62,25 +62,112 @@ export default function EducationServices() {
   const [isImporting, setIsImporting] = useState(false);
   const { toast } = useToast();
 
+  const storeEducationPlans = async (
+    rows: Array<{ exam_type?: string; service_name?: string; api_code?: string; service_id?: string; price?: number }>,
+  ) => {
+    let stored = 0;
+    for (const row of rows) {
+      const exam = String(row.exam_type || "").trim().toUpperCase();
+      const apiCode = String(row.api_code || "").trim();
+      const serviceName = String(row.service_name || exam).trim();
+      const serviceId = String(row.service_id || apiCode).trim();
+      const price = Number(row.price) || 0;
+      if (!exam || !apiCode || !serviceName || !serviceId) continue;
+
+      const { data: existing, error: lookupError } = await supabase
+        .from("education_services")
+        .select("id, custom_price, price")
+        .eq("exam_type", exam)
+        .eq("api_code", apiCode)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+
+      if (existing?.id) {
+        const updates: Record<string, unknown> = {
+          service_name: serviceName,
+          service_id: serviceId,
+          is_active: true,
+          updated_at: new Date().toISOString(),
+        };
+        const customPrice = Number(existing.custom_price || 0);
+        if (!(customPrice > 0) && price > 0) {
+          updates.price = price;
+          updates.original_price = price;
+        }
+        const { error } = await supabase.from("education_services").update(updates).eq("id", existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("education_services").insert({
+          exam_type: exam,
+          service_name: serviceName,
+          api_code: apiCode,
+          service_id: serviceId,
+          price: price > 0 ? price : 0,
+          original_price: price > 0 ? price : 0,
+          is_active: true,
+        });
+        if (error) throw error;
+      }
+      stored += 1;
+    }
+    return stored;
+  };
+
   const importExamProducts = async () => {
-    const providerLabel = vendingProvider === "mobilenig" ? "MobileNig" : "Plustive";
+    const providerLabel = vendingProvider === "vtpass"
+      ? "VTpass"
+      : vendingProvider === "smeplug"
+        ? "SMEPLUG"
+        : "MobileNig";
     setIsImporting(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Session expired. Please sign in again.");
-      const { data, error } = await supabase.functions.invoke(
-        vendingProvider === "mobilenig" ? "fetch-education-services" : "fetch-plustive-education-products",
-        {
-          body: vendingProvider === "mobilenig" ? { provider: "mobilenig", store: true } : {},
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        },
-      );
-      if (error) throw error;
-      if (!data?.success) throw new Error(data?.error || `Failed to import ${providerLabel} education products`);
-      const stored = data?.metadata?.stored ?? data?.data?.length ?? 0;
+      const headers = { Authorization: `Bearer ${session.access_token}` };
+
+      if (vendingProvider === "mobilenig") {
+        const { data, error } = await supabase.functions.invoke("fetch-education-services", {
+          body: { provider: "mobilenig", store: true },
+          headers,
+        });
+        if (error) throw error;
+        if (!data?.success) throw new Error(data?.error || "Failed to import MobileNig education products");
+        const stored = data?.metadata?.stored ?? data?.data?.length ?? 0;
+        toast({
+          title: "MobileNig exams imported",
+          description: `${stored} exam product${stored === 1 ? "" : "s"} updated.`,
+        });
+        return;
+      }
+
+      if (vendingProvider === "vtpass") {
+        const exams = ["WAEC", "NECO", "JAMB"];
+        let stored = 0;
+        const failures: string[] = [];
+        for (const exam of exams) {
+          const { data, error } = await supabase.functions.invoke("fetch-education-services", {
+            body: { provider: "vtpass", exam_type: exam },
+            headers,
+          });
+          if (error || !data?.success) {
+            failures.push(`${exam}: ${data?.error || error?.message || "failed"}`);
+            continue;
+          }
+          stored += await storeEducationPlans(Array.isArray(data?.data) ? data.data : []);
+        }
+        if (stored === 0) throw new Error(failures[0] || "No VTpass exam products returned");
+        toast({
+          title: "VTpass exams imported",
+          description: failures.length
+            ? `${stored} exam product${stored === 1 ? "" : "s"} updated. ${failures.join("; ")}`
+            : `${stored} exam product${stored === 1 ? "" : "s"} updated.`,
+        });
+        return;
+      }
+
       toast({
-        title: `${providerLabel} exams imported`,
-        description: `${stored} exam product${stored === 1 ? "" : "s"} updated.`,
+        title: `${providerLabel} exams`,
+        description: "SMEPLUG exam products are managed from the saved education catalog.",
       });
     } catch (error: any) {
       toast({
@@ -225,7 +312,7 @@ export default function EducationServices() {
           setting_key: 'education_provider',
           setting_value: { provider },
           setting_category: 'system',
-          description: 'Education vending provider: mobilenig, vtpass, smeplug, or plustive'
+          description: 'Education vending provider: mobilenig, vtpass, or smeplug'
         }, {
           onConflict: 'setting_key'
         });
@@ -347,10 +434,9 @@ export default function EducationServices() {
                       <SelectItem value="mobilenig">MobileNig</SelectItem>
                       <SelectItem value="vtpass">VTPass</SelectItem>
                       <SelectItem value="smeplug">SMEPLUG</SelectItem>
-                      <SelectItem value="plustive">Plustive</SelectItem>
                     </SelectContent>
                   </Select>
-                  {(vendingProvider === "mobilenig" || vendingProvider === "plustive") && (
+                  {vendingProvider !== "smeplug" && (
                     <Button
                       variant="outline"
                       onClick={importExamProducts}
@@ -360,9 +446,9 @@ export default function EducationServices() {
                       <RefreshCw className={`h-4 w-4 ${isImporting ? "animate-spin" : ""}`} />
                       {isImporting
                         ? "Importing…"
-                        : vendingProvider === "mobilenig"
-                          ? "Import MobileNig exams"
-                          : "Import Plustive exams"}
+                        : vendingProvider === "vtpass"
+                          ? "Import VTpass exams"
+                          : "Import MobileNig exams"}
                     </Button>
                   )}
                 </div>

@@ -55,13 +55,30 @@ export function normalizeVendingProvider(raw: unknown): string {
   return normalized;
 }
 
+const RETIRED_BILL_VENDORS = new Set(["ebills", "flutterwave"]);
+
+type BillService = keyof VendingProviders;
+
+export function coerceBillVendingProvider(provider: string, fallback: string, service: BillService = "airtime") {
+  const normalized = normalizeVendingProvider(provider);
+  if (service === "betting") {
+    if (!normalized || normalized === "plustive") return fallback;
+    return normalized;
+  }
+  if (normalized === "plustive" && service !== "airtime" && service !== "data") {
+    return "mobilenig";
+  }
+  if (!normalized || RETIRED_BILL_VENDORS.has(normalized)) return fallback;
+  return normalized;
+}
+
 export function parseVendingProviders(input: Partial<VendingProviders> | null | undefined): VendingProviders {
   return {
-    airtime: normalizeVendingProvider(input?.airtime) || DEFAULT_VENDING_PROVIDERS.airtime,
-    data: normalizeVendingProvider(input?.data) || DEFAULT_VENDING_PROVIDERS.data,
-    cable: normalizeVendingProvider(input?.cable) || DEFAULT_VENDING_PROVIDERS.cable,
-    electricity: normalizeVendingProvider(input?.electricity) || DEFAULT_VENDING_PROVIDERS.electricity,
-    betting: normalizeVendingProvider(input?.betting) || DEFAULT_VENDING_PROVIDERS.betting,
+    airtime: coerceBillVendingProvider(input?.airtime || "", DEFAULT_VENDING_PROVIDERS.airtime, "airtime"),
+    data: coerceBillVendingProvider(input?.data || "", DEFAULT_VENDING_PROVIDERS.data, "data"),
+    cable: coerceBillVendingProvider(input?.cable || "", DEFAULT_VENDING_PROVIDERS.cable, "cable"),
+    electricity: coerceBillVendingProvider(input?.electricity || "", DEFAULT_VENDING_PROVIDERS.electricity, "electricity"),
+    betting: coerceBillVendingProvider(input?.betting || "", DEFAULT_VENDING_PROVIDERS.betting, "betting"),
   };
 }
 
@@ -110,15 +127,15 @@ export function patchVendingProviderFromSettingKey(
 
   switch (settingKey) {
     case 'airtime_provider':
-      return { ...providers, airtime: normalized };
+      return { ...providers, airtime: coerceBillVendingProvider(normalized, DEFAULT_VENDING_PROVIDERS.airtime, "airtime") };
     case 'data_provider':
-      return { ...providers, data: normalized };
+      return { ...providers, data: coerceBillVendingProvider(normalized, DEFAULT_VENDING_PROVIDERS.data, "data") };
     case 'cable_provider':
-      return { ...providers, cable: normalized };
+      return { ...providers, cable: coerceBillVendingProvider(normalized, DEFAULT_VENDING_PROVIDERS.cable, "cable") };
     case 'electricity_provider':
-      return { ...providers, electricity: normalized };
+      return { ...providers, electricity: coerceBillVendingProvider(normalized, DEFAULT_VENDING_PROVIDERS.electricity, "electricity") };
     case 'betting_provider':
-      return { ...providers, betting: normalized };
+      return { ...providers, betting: coerceBillVendingProvider(normalized, DEFAULT_VENDING_PROVIDERS.betting, "betting") };
     default:
       return null;
   }

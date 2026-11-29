@@ -74,10 +74,7 @@ function getCableFetchConfig(vendingProvider: string, providerName: string) {
   if (vendingProvider === 'flutterwave') {
     return { functionName: 'fetch-ebills-cable-packages', requestBody: { provider: providerName } };
   }
-  if (vendingProvider === 'plustive') {
-    return { functionName: 'fetch-plustive-cable-packages', requestBody: { provider: providerName } };
-  }
-  return { functionName: 'fetch-vtpass-cable-packages', requestBody: { provider: providerName } };
+  return { functionName: 'fetch-mobilenig-cable-packages', requestBody: { provider: providerName } };
 }
 
 function mapCablePackagesFromApi(providerName: string, data: any[]): CablePlan[] {
@@ -277,9 +274,6 @@ export default function CableTVScreen() {
             requestBody = { provider: provider.name };
           } else if (vendingProvider === 'ebills' || vendingProvider === 'ebills.africa') {
             functionName = 'fetch-ebills-cable-packages';
-            requestBody = { provider: provider.name };
-          } else if (vendingProvider === 'plustive') {
-            functionName = 'fetch-plustive-cable-packages';
             requestBody = { provider: provider.name };
           } else if (vendingProvider === 'anyone') {
             // ANYONE provider - use VTpass as fallback
@@ -497,9 +491,6 @@ export default function CableTVScreen() {
             requestBody = { provider: provider.name };
           } else if (vendingProvider === 'ebills' || vendingProvider === 'ebills.africa') {
             functionName = 'fetch-ebills-cable-packages';
-            requestBody = { provider: provider.name };
-          } else if (vendingProvider === 'plustive') {
-            functionName = 'fetch-plustive-cable-packages';
             requestBody = { provider: provider.name };
           } else if (vendingProvider === 'anyone') {
             // ANYONE provider - use VTpass as fallback

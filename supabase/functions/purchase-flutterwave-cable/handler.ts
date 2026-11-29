@@ -87,9 +87,12 @@ export async function handlePurchase(req: Request): Promise<Response> {
 
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";
+    const purchaseAmount = price;
+    const chargeFee = Math.round(purchaseAmount * 0.02 * 100) / 100;
+    const totalAmount = purchaseAmount + chargeFee;
     const reference = purchaseReference(req, body, `CABLE-FLW-${Date.now()}-${user.id.slice(0, 8)}`);
 
-    if (!isDemoUser && balanceBefore < price) {
+    if (!isDemoUser && balanceBefore < totalAmount) {
       return new Response(JSON.stringify({ success: false, error: "Insufficient balance" }), {
         status: 200,
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -101,7 +104,7 @@ export async function handlePurchase(req: Request): Promise<Response> {
       debitResult = await debitUserWallet({
         supabase,
         userId: user.id,
-        amount: price,
+        amount: totalAmount,
         transactionType: "cable_tv_purchase",
         description: `Cable TV purchase (Flutterwave) — ${package_name}`,
         reference,
@@ -132,7 +135,7 @@ export async function handlePurchase(req: Request): Promise<Response> {
           await creditUserWallet({
             supabase,
             userId: user.id,
-            amount: price,
+            amount: totalAmount,
             transactionType: "refund",
             description: `Cable TV refund — ${paymentResult.error || "provider failed"}`,
             reference: `${reference}-REF`,
@@ -156,9 +159,11 @@ export async function handlePurchase(req: Request): Promise<Response> {
       provider,
       plan_name: package_name,
       customer_name,
-      amount: price,
+      amount: totalAmount,
+      purchase_amount: purchaseAmount,
+      charge_fee: chargeFee,
       balance_before: debitResult?.balanceBefore ?? balanceBefore,
-      balance_after: debitResult?.balanceAfter ?? balanceBefore - price,
+      balance_after: debitResult?.balanceAfter ?? balanceBefore - totalAmount,
       status: "completed",
       reference: paymentResult.reference || reference,
       performed_by: user.id,
@@ -181,7 +186,9 @@ export async function handlePurchase(req: Request): Promise<Response> {
         smartcard_number: card_number,
         provider,
         plan_name: package_name,
-        amount: price,
+        amount: totalAmount,
+        purchase_amount: purchaseAmount,
+        charge_fee: chargeFee,
         vendor: "flutterwave",
       },
       message: "Cable TV purchased successfully via Flutterwave",

@@ -105,6 +105,7 @@ export async function handlePurchase(req: Request): Promise<Response> {
 
     const userCharged = Number(dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price) || 0;
     const providerAmount = Number(dataPlan.original_price ?? dataPlan.price) || userCharged;
+    const adminRevenue = Math.round((userCharged - providerAmount) * 100) / 100;
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";
 
@@ -190,19 +191,38 @@ export async function handlePurchase(req: Request): Promise<Response> {
       }
     }
 
-    await supabase.from("data_transactions").insert({
+    const { error: dataInsertError } = await supabase.from("data_transactions").insert({
       user_id: user.id,
       phone_number,
       plan_id,
       plan_name: dataPlan.plan_name,
       amount: userCharged,
+      api_cost: providerAmount,
+      admin_revenue: adminRevenue,
       balance_before: debitResult?.balanceBefore ?? balanceBefore,
       balance_after: debitResult?.balanceAfter ?? balanceBefore - userCharged,
       status: "success",
       reference: paymentResult.reference || reference,
+      provider: "flutterwave",
       vendor: "flutterwave",
       performed_by: user.id,
     });
+    if (dataInsertError && /api_cost|admin_revenue/i.test(dataInsertError.message || "")) {
+      await supabase.from("data_transactions").insert({
+        user_id: user.id,
+        phone_number,
+        plan_id,
+        plan_name: dataPlan.plan_name,
+        amount: userCharged,
+        balance_before: debitResult?.balanceBefore ?? balanceBefore,
+        balance_after: debitResult?.balanceAfter ?? balanceBefore - userCharged,
+        status: "success",
+        reference: paymentResult.reference || reference,
+        provider: "flutterwave",
+        vendor: "flutterwave",
+        performed_by: user.id,
+      });
+    }
 
     if (!isDemoUser) {
       await sendPushNotification(

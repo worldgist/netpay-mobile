@@ -82,6 +82,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
     }
 
     const userCharged = Number(dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price) || 0;
+    const apiCostAmount = Number(dataPlan.vendor_price ?? dataPlan.original_price ?? dataPlan.price) || 0;
+    const adminRevenue = Math.round((userCharged - apiCostAmount) * 100) / 100;
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";
 
@@ -156,6 +158,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
           plan_name: dataPlan.plan_name,
           plan_validity: dataPlan.validity || "N/A",
           amount: userCharged,
+          api_cost: apiCostAmount,
+          admin_revenue: adminRevenue,
           balance_before: debitResult?.balanceBefore ?? balanceBefore,
           balance_after: debitResult?.balanceBefore ?? balanceBefore,
           status: "failed",
@@ -184,6 +188,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
       plan_name: dataPlan.plan_name,
       plan_validity: dataPlan.validity || "N/A",
       amount: userCharged,
+      api_cost: apiCostAmount,
+      admin_revenue: adminRevenue,
       balance_before: debitResult?.balanceBefore ?? balanceBefore,
       balance_after: debitResult?.balanceAfter ?? balanceBefore - userCharged,
       // Provider-accepted pending orders are still successful purchases for the customer.
@@ -195,7 +201,26 @@ export async function handlePurchase(req: Request): Promise<Response> {
       performed_by: user.id,
     });
 
-    if (insertError) {
+    if (insertError && /api_cost|admin_revenue|vending_provider/i.test(insertError.message || "")) {
+      const { error: retryError } = await supabase.from("data_transactions").insert({
+        user_id: user.id,
+        phone_number,
+        network: dataPlan.network || null,
+        plan_name: dataPlan.plan_name,
+        plan_validity: dataPlan.validity || "N/A",
+        amount: userCharged,
+        balance_before: debitResult?.balanceBefore ?? balanceBefore,
+        balance_after: debitResult?.balanceAfter ?? balanceBefore - userCharged,
+        status: "success",
+        reference: finalReference,
+        api_response: purchaseResult.vendor_response ?? { success: true },
+        provider: "mobilenig",
+        performed_by: user.id,
+      });
+      if (retryError) {
+        console.error("CRITICAL: MobileNig data purchased but transaction insert failed:", retryError);
+      }
+    } else if (insertError) {
       console.error("CRITICAL: MobileNig data purchased but transaction insert failed:", insertError);
     }
 

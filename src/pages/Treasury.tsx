@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatNaira } from "@/lib/currency";
 import {
   DEFAULT_VENDING_PROVIDERS,
+  coerceBillVendingProvider,
   VENDING_SETTING_KEYS,
   type VendingProviders,
 } from "@/lib/vending-settings";
@@ -202,10 +203,6 @@ function mapPlustiveDbTx(tx: Record<string, unknown>, serviceType: string): Vend
 const PLUSTIVE_SERVICE_TABLES = [
   { table: "airtime_transactions", service: "airtime" },
   { table: "data_transactions", service: "data" },
-  { table: "electricity_transactions", service: "electricity" },
-  { table: "cable_tv_transactions", service: "cable_tv" },
-  { table: "education_transactions", service: "education" },
-  { table: "betting_transactions", service: "betting" },
 ] as const;
 
 async function fetchPlustiveVendorTransactions(): Promise<VendorTransaction[]> {
@@ -381,11 +378,11 @@ export default function Treasury() {
     }
 
     setVendingProviders({
-      airtime: map.airtime_provider || DEFAULT_VENDING_PROVIDERS.airtime,
-      data: map.data_provider || DEFAULT_VENDING_PROVIDERS.data,
-      cable: map.cable_provider || DEFAULT_VENDING_PROVIDERS.cable,
-      electricity: map.electricity_provider || DEFAULT_VENDING_PROVIDERS.electricity,
-      betting: map.betting_provider || DEFAULT_VENDING_PROVIDERS.betting,
+      airtime: coerceBillVendingProvider(map.airtime_provider || "", DEFAULT_VENDING_PROVIDERS.airtime, "airtime"),
+      data: coerceBillVendingProvider(map.data_provider || "", DEFAULT_VENDING_PROVIDERS.data, "data"),
+      cable: coerceBillVendingProvider(map.cable_provider || "", DEFAULT_VENDING_PROVIDERS.cable, "cable"),
+      electricity: coerceBillVendingProvider(map.electricity_provider || "", DEFAULT_VENDING_PROVIDERS.electricity, "electricity"),
+      betting: coerceBillVendingProvider(map.betting_provider || "", DEFAULT_VENDING_PROVIDERS.betting, "betting"),
     });
   }, []);
 
