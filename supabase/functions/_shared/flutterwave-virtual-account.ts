@@ -399,19 +399,8 @@ export function transactionMatchesVirtualAccount(
 export function transactionBelongsToUserVirtualAccount(
   transaction: FlutterwaveChargeData,
   virtualAccount: { account_number: string; tracking_reference?: string | null },
-  customerEmail?: string,
 ): boolean {
-  if (!isVirtualAccountFundingTransaction(transaction, virtualAccount)) {
-    return false;
-  }
-
-  if (transactionMatchesVirtualAccount(transaction, virtualAccount.account_number)) {
-    return true;
-  }
-
-  const txnEmail = getTransactionCustomerEmail(transaction);
-  const normalizedEmail = String(customerEmail || "").trim().toLowerCase();
-  return Boolean(txnEmail && normalizedEmail && txnEmail === normalizedEmail);
+  return isVirtualAccountFundingTransaction(transaction, virtualAccount);
 }
 
 export function isVirtualAccountFundingTransaction(
@@ -426,17 +415,15 @@ export function isVirtualAccountFundingTransaction(
     return false;
   }
 
-  const paymentType = String(transaction.payment_type || "").toLowerCase().replace(/[\s-]+/g, "_");
-  const allowedPaymentTypes = new Set(["bank_transfer", "account", "ussd", "banktransfer"]);
-  const isBankFundingType = !paymentType || allowedPaymentTypes.has(paymentType) || paymentType.includes("bank");
   const accountMatched = transactionMatchesVirtualAccount(transaction, virtualAccount.account_number);
-  const amount = getFlutterwaveCreditAmount(transaction);
+  const transactionReference = String(transaction.tx_ref || "").trim();
+  const referenceMatched = Boolean(
+    virtualAccount.tracking_reference &&
+    transactionReference &&
+    transactionReference === virtualAccount.tracking_reference,
+  );
 
-  if (!accountMatched && !isBankFundingType) {
-    return false;
-  }
-
-  if (!accountMatched && isBankFundingType && amount <= 0) {
+  if (!accountMatched && !referenceMatched) {
     return false;
   }
 
@@ -490,7 +477,7 @@ export async function fetchVirtualAccountFundingCandidates(
 
   const addMatchingRows = (rows: FlutterwaveChargeData[]) => {
     for (const row of rows) {
-      if (!transactionBelongsToUserVirtualAccount(row, options.virtualAccount, customerEmail)) {
+      if (!transactionBelongsToUserVirtualAccount(row, options.virtualAccount)) {
         continue;
       }
 

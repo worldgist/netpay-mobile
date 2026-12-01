@@ -228,6 +228,138 @@ function jsonLd(page) {
 
 const GTM_SNIPPET = `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script><script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WNP9T7ZJ"></script>`;
 
+const INDEXABLE_STYLES = `<style id="netpay-indexable-styles">
+  html:has(#netpay-indexable),
+  body:has(#netpay-indexable) {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+    background: #fff;
+  }
+  #root:has(#netpay-indexable) {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    background: #fff;
+  }
+  #netpay-indexable {
+    box-sizing: border-box;
+    width: min(100%, 1180px);
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: 24px clamp(16px, 5vw, 48px) 56px;
+    color: #172b4d;
+    background: #fff;
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  #netpay-indexable *,
+  #netpay-indexable *::before,
+  #netpay-indexable *::after {
+    box-sizing: border-box;
+  }
+  #netpay-indexable::before {
+    display: block;
+    margin-bottom: 20px;
+    color: #172b4d;
+    content: "NETPAY";
+    font-size: 20px;
+    font-weight: 850;
+    letter-spacing: 0.5px;
+  }
+  #netpay-indexable nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 42px;
+    padding: 14px;
+    border-radius: 16px;
+    background: #ff7f00;
+  }
+  #netpay-indexable nav a {
+    display: inline-flex;
+    min-height: 40px;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  #netpay-indexable nav a:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  #netpay-indexable h1 {
+    max-width: 820px;
+    margin: 0 0 20px;
+    color: #172b4d;
+    font-size: clamp(36px, 7vw, 64px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1.08;
+  }
+  #netpay-indexable > p {
+    max-width: 760px;
+    margin: 0 0 16px;
+    color: #667085;
+    font-size: clamp(16px, 2vw, 18px);
+  }
+  #netpay-indexable > section {
+    margin-top: 18px;
+    padding: 22px 24px;
+    border: 1px solid #e8edf3;
+    border-radius: 18px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(23, 43, 77, 0.05);
+  }
+  #netpay-indexable h2 {
+    margin: 0 0 8px;
+    color: #172b4d;
+    font-size: 20px;
+    line-height: 1.35;
+  }
+  #netpay-indexable h2 a,
+  #netpay-indexable section a {
+    color: #d96800;
+    text-decoration: none;
+  }
+  #netpay-indexable section p {
+    margin: 0;
+    color: #667085;
+  }
+  #netpay-indexable ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 10px 24px;
+    margin: 0;
+    padding-left: 20px;
+  }
+  #netpay-indexable li {
+    padding: 2px 0;
+  }
+  #netpay-indexable li a {
+    color: #d96800;
+  }
+  @media (max-width: 600px) {
+    #netpay-indexable {
+      padding: 16px 16px 36px;
+    }
+    #netpay-indexable nav {
+      gap: 4px;
+      margin-bottom: 30px;
+      padding: 10px;
+    }
+    #netpay-indexable nav a {
+      min-height: 36px;
+      padding: 6px 9px;
+      font-size: 13px;
+    }
+    #netpay-indexable > section {
+      padding: 18px;
+    }
+  }
+</style>`;
+
 function applyIndexHead(html, page) {
   const safeTitle = escapeHtml(page.title);
   const safeDescription = escapeHtml(page.description);
@@ -265,7 +397,10 @@ function applyIndexHead(html, page) {
   );
   next = replaceTag(next, /<meta name="twitter:image" content="[^"]*">/, `<meta name="twitter:image" content="${image}">`);
   const gtm = next.includes('GTM-WNP9T7ZJ') ? '' : GTM_SNIPPET;
-  next = next.replace('</head>', `${gtm}<script type="application/ld+json">${jsonLd(page)}</script></head>`);
+  next = next.replace(
+    '</head>',
+    `${INDEXABLE_STYLES}${gtm}<script type="application/ld+json">${jsonLd(page)}</script></head>`,
+  );
   return next;
 }
 
@@ -315,8 +450,10 @@ function writeHtmlFile(filePath, html) {
 const indexPath = path.join(distDir, 'index.html');
 const exportedHtml = fs.readFileSync(indexPath, 'utf8');
 
-function renderPage(page) {
+function renderPage(page, includeBody = true) {
   let html = applyIndexHead(exportedHtml, page);
+  if (!includeBody) return html;
+
   const body = pageBody(page);
   if (html.includes('<div id="root"></div>')) {
     html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
@@ -330,7 +467,7 @@ const home = pages.find((page) => page.path === '/');
 if (!home) {
   throw new Error('Homepage SEO entry was not found');
 }
-writeHtmlFile(indexPath, renderPage(home));
+writeHtmlFile(indexPath, renderPage(home, false));
 
 const staticPages = [
   ...pages.filter((page) => page.path !== '/'),

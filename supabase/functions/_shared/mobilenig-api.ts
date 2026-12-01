@@ -307,7 +307,7 @@ export function resolveMobilenigAirtimeServiceId(network: string, apiCode?: stri
 }
 
 export function assertMobilenigSuccess(data: Record<string, unknown>, context: string): void {
-  if (data.statusCode !== "200" || data.message !== "success") {
+  if (String(data.statusCode) !== "200" || String(data.message).toLowerCase() !== "success") {
     const details = typeof data.details === "string"
       ? data.details
       : JSON.stringify(data.details ?? data.message ?? context);
@@ -371,16 +371,25 @@ export async function mobilenigRequest(
 }
 
 export async function getMobilenigBalance(): Promise<{ balance: number; currency: string }> {
-  const data = await mobilenigRequest("GET", "control/balance", "public");
-  assertMobilenigSuccess(data, "Balance lookup");
+  const failures: string[] = [];
 
-  const details = data.details as Record<string, unknown> | undefined;
-  const balance = Number(details?.balance ?? 0);
+  for (const keyType of ["public", "secret"] as const) {
+    try {
+      const data = await mobilenigRequest("GET", "control/balance", keyType);
+      assertMobilenigSuccess(data, "Balance lookup");
 
-  return {
-    balance: Number.isFinite(balance) ? balance : 0,
-    currency: "NGN",
-  };
+      const details = data.details as Record<string, unknown> | undefined;
+      const balance = Number(details?.balance ?? 0);
+      return {
+        balance: Number.isFinite(balance) ? balance : 0,
+        currency: "NGN",
+      };
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  throw new Error(`MobileNig balance lookup failed: ${failures.join("; ")}`);
 }
 
 export async function getMobilenigUniqueAccountDetails(): Promise<{
@@ -512,7 +521,7 @@ async function fetchMobilenigServiceStatus(serviceId: string): Promise<Mobilenig
 
 export async function getMobilenigHealthSummary(): Promise<MobilenigHealthSummary> {
   try {
-    getMobilenigPublicKey();
+    await getMobilenigPublicKeyAsync();
   } catch {
     return {
       apiReachable: false,

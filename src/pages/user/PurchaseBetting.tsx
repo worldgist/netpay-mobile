@@ -27,41 +27,49 @@ interface BettingProvider {
   providerCode: string;
 }
 
-const ALL_PROVIDERS: BettingProvider[] = [
-  { id: 'bet9ja', name: 'Bet9ja', logo: '/bet9ja.png', providerCode: 'BET9JA' },
-  { id: 'nairabet', name: 'Nairabet', logo: '/nairabet.png', providerCode: 'NAIRABET' },
-  { id: '1xbet', name: '1xBet', logo: '/1xbet.png', providerCode: '1XBET' },
-  { id: 'betking', name: 'BetKing', logo: '/betking.png', providerCode: 'BETKING' },
-  { id: 'betway', name: 'Betway', logo: '/betway.png', providerCode: 'BETWAY' },
-  { id: 'merrybet', name: 'MerryBet', logo: '/merrybet.png', providerCode: 'MERRYBET' },
-  { id: 'bangbet', name: 'BangBet', logo: '/bangbet.png', providerCode: 'BANGBET' },
-  { id: 'betland', name: 'BetLand', logo: '/betland.png', providerCode: 'BETLAND' },
-  { id: 'betlion', name: 'BetLion', logo: '/betlion.png', providerCode: 'BETLION' },
-  { id: 'cloudbet', name: 'CloudBet', logo: '/cloudbet.png', providerCode: 'CLOUDBET' },
-  { id: 'livescorebet', name: 'LiveScoreBet', logo: '/livescorebet.png', providerCode: 'LIVESCOREBET' },
-  { id: 'naijabet', name: 'NaijaBet', logo: '/naijabet.png', providerCode: 'NAIJABET' },
-  { id: 'supabet', name: 'SupaBet', logo: '/supabet.png', providerCode: 'SUPABET' },
-];
+interface BettingTransactionDetails {
+  provider_name: string;
+  account_number: string;
+  reference: string;
+  purchase_amount: number;
+  charge_fee: number;
+  amount: number;
+  balance_after: number;
+  customer_name: string;
+}
 
-const EBILLS_SUPPORTED_PROVIDERS = [
-  '1XBET',
-  'BANGBET',
-  'BET9JA',
-  'BETKING',
-  'BETLAND',
-  'BETLION',
-  'BETWAY',
-  'CLOUDBET',
-  'LIVESCOREBET',
-  'MERRYBET',
-  'NAIJABET',
-  'NAIRABET',
-  'SUPABET',
-];
+const BETTING_LOGOS: Record<string, string> = {
+  ACCESSBET: '/accessbet.png',
+  '1XBET': '/1xbet.png',
+  BETGR8: '/betgr8.png',
+  MSPORT: '/msport.png',
+  BET9JA: '/bet9ja.png',
+  BETKING: '/betking.png',
+  BETWAY: '/betway.png',
+  SUREBET: '/surebet.png',
+  HALLABET: '/hallabet.png',
+  GREENLOTTO: '/greenlotto.png',
+  MLOTTO: '/mlotto.png',
+  FRAPAPA: '/frapapa.png',
+  BETBABA: '/betbaba.png',
+  SPORTYBET: '/sportybet.png',
+  NAIRABET: '/nairabet.png',
+  MERRYBET: '/merrybet.png',
+  BANGBET: '/bangbet.png',
+  BETLAND: '/betland.png',
+  BETLION: '/betlion.png',
+  CLOUDBET: '/cloudbet.png',
+  LIVESCOREBET: '/livescorebet.png',
+  NAIJABET: '/naijabet.png',
+  SUPABET: '/supabet.png',
+};
 
-const providers = ALL_PROVIDERS.filter((provider) =>
-  EBILLS_SUPPORTED_PROVIDERS.includes(provider.providerCode),
-);
+const normalizeBettingLogoCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const getBettingLogo = (slug: string, name: string) =>
+  BETTING_LOGOS[normalizeBettingLogoCode(slug)] ||
+  BETTING_LOGOS[normalizeBettingLogoCode(name)] ||
+  '/placeholder.svg';
 
 const normalizePhoneNumber = (value: string) => {
   let normalized = value.trim().replace(/\s+/g, "");
@@ -83,6 +91,7 @@ const PurchaseBetting = () => {
   const idempotencyKeyRef = useRef<string | null>(null);
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
+  const [providers, setProviders] = useState<BettingProvider[]>([]);
   const [balance, setBalance] = useState(0);
   const [selectedProvider, setSelectedProvider] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
@@ -91,7 +100,7 @@ const PurchaseBetting = () => {
   const [showSummary, setShowSummary] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [purchasing, setPurchasing] = useState(false);
-  const [transactionDetails, setTransactionDetails] = useState<any>(null);
+  const [transactionDetails, setTransactionDetails] = useState<BettingTransactionDetails | null>(null);
   const [showInsufficientBalance, setShowInsufficientBalance] = useState(false);
   const [verifiedCustomerName, setVerifiedCustomerName] = useState("");
 
@@ -100,9 +109,6 @@ const PurchaseBetting = () => {
   });
 
   useEffect(() => {
-    // Debug: Log providers to ensure they're defined
-    console.log('Betting providers:', providers);
-    
     const fetchInitialData = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -124,6 +130,46 @@ const PurchaseBetting = () => {
         if (profile) {
           setBalance(profile.balance || 0);
           setPhoneNumber(profile.phone || '');
+        }
+
+        try {
+          const { data: providerData, error: providerError } = await supabase.functions.invoke(
+            'fetch-pairgate-betting-providers',
+          );
+          if (providerError) throw new Error(providerError.message || 'Unable to load betting providers');
+          if (!providerData?.success || !Array.isArray(providerData.data)) {
+            throw new Error(providerData?.error || 'PairGate returned an invalid provider list');
+          }
+
+          if (providerData.vending_provider !== 'pairgate') {
+            throw new Error('Betting vending provider configuration is invalid.');
+          }
+
+          const pairgateProviders: BettingProvider[] = providerData.data
+            .filter((provider: unknown) =>
+              !!provider &&
+              typeof provider === 'object' &&
+              typeof (provider as { id?: unknown }).id === 'string' &&
+              typeof (provider as { name?: unknown }).name === 'string' &&
+              typeof (provider as { slug?: unknown }).slug === 'string',
+            )
+            .map((provider: { id: string; name: string; slug: string }) => ({
+              id: provider.slug,
+              name: provider.name,
+              logo: getBettingLogo(provider.slug, provider.name),
+              providerCode: provider.slug,
+            }));
+          if (pairgateProviders.length === 0) {
+            throw new Error('PairGate has no betting providers available.');
+          }
+          setProviders(pairgateProviders);
+        } catch (providerError) {
+          console.error('Unable to load betting providers:', providerError);
+          toast({
+            title: 'Betting providers unavailable',
+            description: 'Betting providers could not be loaded. Please try again later.',
+            variant: 'destructive',
+          });
         }
 
         setLoading(false);
@@ -225,10 +271,12 @@ const PurchaseBetting = () => {
       }
 
       setVerifiedCustomerName(data?.data?.customer_name || '');
-    } catch (verifyError: any) {
+    } catch (verifyError) {
       toast({
         title: 'Verification Failed',
-        description: verifyError?.message || 'Unable to verify account. Please check your account and try again.',
+        description: verifyError instanceof Error
+          ? verifyError.message
+          : 'Unable to verify account. Please check your account and try again.',
         variant: 'destructive',
       });
       return;
@@ -245,7 +293,7 @@ const PurchaseBetting = () => {
       const provider = providers.find(p => p.id === selectedProvider);
       if (!provider) throw new Error("Invalid provider");
 
-      // Calculate charge fee (10% for betting - consistent with eBills)
+      // Calculate charge fee (10% for betting)
       const CHARGE_FEE_RATE = 0.1; // 10% charge fee
       const purchaseAmount = Number(amount);
       const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
@@ -269,6 +317,7 @@ const PurchaseBetting = () => {
         body: {
           customer_id: accountNumber.trim(),
           betting_provider: provider.providerCode,
+          recipient_name: verifiedCustomerName,
           amount: Number(purchaseAmount),
           request_id: requestId,
         },
@@ -302,7 +351,7 @@ const PurchaseBetting = () => {
         reference: purchaseData.reference || purchaseData.request_id,
         purchase_amount: purchaseData.purchase_amount ?? purchaseAmount,
         charge_fee: purchaseData.charge_fee ?? chargeFee,
-        amount: purchaseData.amount ?? totalAmount,
+        amount: purchaseData.amount_charged ?? purchaseData.total_amount ?? totalAmount,
         balance_after: purchaseData.balance_after,
         customer_name: verifiedCustomerName,
       });
@@ -323,9 +372,11 @@ const PurchaseBetting = () => {
         title: 'Success',
         description: 'Betting purchase completed successfully',
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error purchasing betting:', error);
-      const errorMessage = error?.message || error?.error || "Failed to complete betting purchase. Please try again.";
+      const errorMessage = error instanceof Error
+        ? error.message
+        : "Failed to complete betting purchase. Please try again.";
       toast({
         title: "Purchase Failed",
         description: errorMessage,
@@ -397,15 +448,15 @@ const PurchaseBetting = () => {
                       alt={provider.name}
                       className="w-full h-full object-contain max-w-full max-h-full"
                       onError={(e) => {
-                        // Fallback if image doesn't load - show provider name instead
                         const target = e.target as HTMLImageElement;
-                        const parent = target.parentElement;
-                        if (parent) {
-                          parent.innerHTML = `<span class="text-lg font-bold text-center text-primary">${provider.name.substring(0, 3)}</span>`;
-                        }
+                        target.classList.add('hidden');
+                        target.nextElementSibling?.classList.remove('hidden');
                       }}
                       onLoad={() => console.log('Image loaded:', provider.logo)}
                     />
+                    <span className="hidden text-lg font-bold text-center text-primary">
+                      {provider.name.substring(0, 3)}
+                    </span>
                   </div>
                   <span className="text-xs font-medium text-center leading-tight break-words">{provider.name}</span>
                 </button>
@@ -600,4 +651,3 @@ const PurchaseBetting = () => {
 };
 
 export default PurchaseBetting;
-

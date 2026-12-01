@@ -1,9 +1,8 @@
 /** Canonical public website (also used in auth email redirect URLs). */
 export const NETPAY_SITE_URL =
-  (Deno.env.get("NETPAY_SITE_URL") || Deno.env.get("SITE_URL") || "https://netppay.com").replace(
-    /\/$/,
-    "",
-  );
+  (Deno.env.get("NETPAY_SITE_URL") || Deno.env.get("SITE_URL") || "https://netppay.com")
+    .replace(/\/$/, "")
+    .replace(/^https?:\/\/app\.netppay\.com(?=\/|$)/i, "https://netppay.com");
 
 export const NETPAY_APP_SCHEME = "netpay";
 

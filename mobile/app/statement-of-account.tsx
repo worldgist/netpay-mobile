@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
-import { StyleSheet, View, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
+import { createElement, useState, useCallback, useRef, useMemo, type ChangeEvent } from 'react';
+import { StyleSheet, View, ScrollView, TouchableOpacity, Alert, RefreshControl, Platform } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { supabase } from '@/lib/supabase';
 import { getSessionOrRedirect } from '@/utils/session';
 import { downloadStatementPDF, sendStatementEmail } from '@/utils/statement';
+import { showAlert } from '@/utils/show-alert';
 
 const DEMO_USER_EMAIL = 'demo@netppay.com';
 
@@ -44,6 +45,74 @@ const formatPickerDate = (date: Date) =>
     month: '2-digit',
     year: 'numeric',
   });
+
+const formatDateInput = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const parseDateInput = (value: string) => {
+  const [year, month, day] = value.split('-').map(Number);
+  if (!year || !month || !day) return null;
+  return new Date(year, month - 1, day, 12);
+};
+
+type DateSelectorProps = {
+  label: string;
+  value: Date;
+  minimumDate?: Date;
+  maximumDate?: Date;
+  onPress: () => void;
+  onChange: (date: Date) => void;
+};
+
+function DateSelector({ label, value, minimumDate, maximumDate, onPress, onChange }: DateSelectorProps) {
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.dateButton}>
+        <MaterialIcons name="calendar-today" size={18} color="#FF7F00" />
+        {createDateInput(label, value, minimumDate, maximumDate, onChange)}
+      </View>
+    );
+  }
+
+  return (
+    <TouchableOpacity style={styles.dateButton} onPress={onPress}>
+      <MaterialIcons name="calendar-today" size={18} color="#FF7F00" />
+      <ThemedText style={styles.dateText}>{formatPickerDate(value)}</ThemedText>
+    </TouchableOpacity>
+  );
+}
+
+function createDateInput(
+  label: string,
+  value: Date,
+  minimumDate: Date | undefined,
+  maximumDate: Date | undefined,
+  onChange: (date: Date) => void,
+) {
+  return createElement('input', {
+    type: 'date',
+    'aria-label': label,
+    value: formatDateInput(value),
+    min: minimumDate ? formatDateInput(minimumDate) : undefined,
+    max: maximumDate ? formatDateInput(maximumDate) : undefined,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      const date = parseDateInput(event.currentTarget.value);
+      if (date) onChange(date);
+    },
+    style: {
+      flex: 1,
+      minWidth: 0,
+      border: 0,
+      padding: 0,
+      background: 'transparent',
+      color: '#1A2B4A',
+      fontSize: 14,
+      fontWeight: 500,
+      fontFamily: 'inherit',
+      outline: 'none',
+    },
+  });
+}
 
 const startOfDay = (date: Date) => {
   const normalized = new Date(date);
@@ -95,6 +164,7 @@ export default function StatementOfAccountScreen() {
 
   const isMounted = useRef(true);
   const demoSetupAttempted = useRef(false);
+  const fetchTransactionsRef = useRef<((isRefresh?: boolean) => Promise<void>) | null>(null);
 
   const fetchTransactions = useCallback(async (isRefresh = false) => {
     try {
@@ -315,7 +385,7 @@ export default function StatementOfAccountScreen() {
             body: {},
           });
           if (!setupError && isMounted.current) {
-            await fetchTransactions(isRefresh);
+            await fetchTransactionsRef.current?.(isRefresh);
           }
         } catch (setupError) {
           console.warn('Demo statement setup error (non-critical):', setupError);
@@ -336,6 +406,7 @@ export default function StatementOfAccountScreen() {
   useFocusEffect(
     useCallback(() => {
       isMounted.current = true;
+      fetchTransactionsRef.current = fetchTransactions;
       fetchTransactions();
       return () => {
         isMounted.current = false;
@@ -355,7 +426,7 @@ export default function StatementOfAccountScreen() {
       await downloadStatementPDF(userId, startOfDay(startDate), endOfDay(endDate));
     } catch (err) {
       console.error('Download PDF error:', err);
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to download statement');
+      showAlert('Error', err instanceof Error ? err.message : 'Failed to download statement');
     } finally {
       setDownloading(false);
     }
@@ -431,15 +502,22 @@ export default function StatementOfAccountScreen() {
         <View style={styles.dateRangeContainer}>
           <ThemedText style={styles.sectionTitle}>Date Range</ThemedText>
           <View style={styles.dateRow}>
-            <TouchableOpacity style={styles.dateButton} onPress={() => setShowStartPicker(true)}>
-              <MaterialIcons name="calendar-today" size={18} color="#FF7F00" />
-              <ThemedText style={styles.dateText}>{formatPickerDate(startDate)}</ThemedText>
-            </TouchableOpacity>
+            <DateSelector
+              label="Start date"
+              value={startDate}
+              maximumDate={endDate}
+              onPress={() => setShowStartPicker(true)}
+              onChange={setStartDate}
+            />
             <ThemedText style={styles.dateSeparator}>to</ThemedText>
-            <TouchableOpacity style={styles.dateButton} onPress={() => setShowEndPicker(true)}>
-              <MaterialIcons name="calendar-today" size={18} color="#FF7F00" />
-              <ThemedText style={styles.dateText}>{formatPickerDate(endDate)}</ThemedText>
-            </TouchableOpacity>
+            <DateSelector
+              label="End date"
+              value={endDate}
+              minimumDate={startDate}
+              maximumDate={new Date()}
+              onPress={() => setShowEndPicker(true)}
+              onChange={setEndDate}
+            />
           </View>
 
           {showStartPicker ? (

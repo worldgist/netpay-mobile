@@ -41,7 +41,7 @@ interface ChatHistoryItem {
   messages: Message[];
 }
 
-const INITIAL_SUGGESTIONS = ['Ask Any Question', 'Buy Airtime', 'Buy Data', 'Pay Bills', 'Check Balance'];
+const INITIAL_SUGGESTIONS = ['Buy Airtime', 'Buy Data', 'Pay Electricity', 'Cable TV', 'Education PIN', 'Check Balance'];
 
 const formatTime = (date: Date) =>
   date.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -107,7 +107,7 @@ function MarkdownText({ text, isUser }: { text: string; isUser: boolean }) {
 const makeWelcome = (): Message => ({
   id: 'welcome',
   role: 'assistant',
-  content: "Hi! I'm **Netpay AI**.\n\nYou can chat with me freely like ChatGPT, or ask me to help with **airtime**, **data**, **bill payments**, **transfers**, and your **wallet/account** tasks.",
+  content: "Hi! I'm **Netpay AI**.\n\nI can open **airtime**, **data**, **electricity**, **cable TV**, **education PINs**, **transfers**, and your **wallet**.\n\nPayments finish on the service screen. Never type your PIN, password, or OTP here.",
   timestamp: new Date(),
   suggestions: INITIAL_SUGGESTIONS,
 });
@@ -271,15 +271,15 @@ export default function AiChatScreen() {
           </View>
           <View>
             <ThemedText style={styles.headerTitle}>Netpay AI</ThemedText>
-            <ThemedText style={styles.headerSub}>online</ThemedText>
+            <ThemedText style={styles.headerSub}>Payments stay on the service screen</ThemedText>
           </View>
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity onPress={() => setShowHistory((prev) => !prev)} style={styles.clearBtn}>
-            <MaterialIcons name="history" size={20} color="#999" />
+            <MaterialIcons name="history" size={20} color="#fff" />
           </TouchableOpacity>
           <TouchableOpacity onPress={startNewChat} style={styles.clearBtn}>
-            <MaterialIcons name="refresh" size={20} color="#999" />
+            <MaterialIcons name="refresh" size={20} color="#fff" />
           </TouchableOpacity>
         </View>
       </View>
@@ -320,7 +320,7 @@ export default function AiChatScreen() {
       {loading && (
         <View style={styles.typingRow}>
           <View style={styles.typingBubble}>
-            <ActivityIndicator size="small" color="#F57C00" />
+            <ActivityIndicator size="small" color="#FF7F00" />
             <Text style={styles.typingText}>Netpay AI is typing...</Text>
           </View>
         </View>
@@ -331,7 +331,7 @@ export default function AiChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={insets.bottom + 64}
       >
-        <Text style={styles.inputHelperText}>Type any question and tap send to chat.</Text>
+        <Text style={styles.inputHelperText}>Ask about a NetPay service. Do not type your PIN or password.</Text>
         <View style={[styles.inputRow, { paddingBottom: insets.bottom + 8 }]}>
           <TextInput
             style={styles.textInput}
@@ -343,7 +343,7 @@ export default function AiChatScreen() {
               }
               setInput(val);
             }}
-            placeholder="Ask me anything..."
+            placeholder="Ask about airtime, bills, or your wallet..."
             autoCapitalize="sentences"
             autoCorrect
             placeholderTextColor="#aaa"
@@ -372,11 +372,11 @@ export default function AiChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7EADF' },
+  container: { flex: 1, backgroundColor: '#F8F9FC' },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingVertical: 12,
-    backgroundColor: '#F57C00',
+    backgroundColor: '#FF7F00',
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   backBtn: {
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   },
   headerAvatar: {
     width: 40, height: 40, borderRadius: 20,
-    backgroundColor: '#FB8C00', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#E86F00', alignItems: 'center', justifyContent: 'center',
   },
   headerTitle: { fontSize: 16, fontWeight: '700', color: '#fff' },
   headerSub: { fontSize: 11, color: '#FFE2C2', marginTop: 1 },
@@ -396,8 +396,8 @@ const styles = StyleSheet.create({
   clearBtn: { padding: 8 },
   historyPanel: {
     borderBottomWidth: 1,
-    borderBottomColor: '#D4CBC3',
-    backgroundColor: '#F2ECE7',
+    borderBottomColor: '#FFD7B0',
+    backgroundColor: '#FFF6EE',
     paddingVertical: 8,
   },
   historyEmptyText: {
@@ -412,8 +412,8 @@ const styles = StyleSheet.create({
   historyChip: {
     width: 190,
     borderWidth: 1,
-    borderColor: '#D9CEC6',
-    borderRadius: 12,
+    borderColor: '#FF7F00',
+    borderRadius: 24,
     paddingHorizontal: 10,
     paddingVertical: 8,
     backgroundColor: '#fff',
@@ -435,9 +435,9 @@ const styles = StyleSheet.create({
   rowAi: { justifyContent: 'flex-start' },
   bubbleCol: { maxWidth: '88%', alignItems: 'flex-start' },
   bubbleColUser: { alignItems: 'flex-end' },
-  bubble: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, elevation: 1, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 1, shadowOffset: { width: 0, height: 1 } },
-  userBubble: { backgroundColor: '#FFD9B3', borderTopRightRadius: 0 },
-  aiBubble: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 0 },
+  bubble: { borderRadius: 24, paddingHorizontal: 14, paddingVertical: 10 },
+  userBubble: { backgroundColor: '#FFF6EE', borderWidth: 1.5, borderColor: '#FF7F00', borderTopRightRadius: 8 },
+  aiBubble: { backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#FFD7B0', borderTopLeftRadius: 8 },
   mdListRow: { flexDirection: 'row', marginBottom: 3 },
   mdText: { fontSize: 14.5, lineHeight: 21, marginBottom: 1 },
   mdHeading: { fontSize: 15.5, fontWeight: '700', marginBottom: 4, marginTop: 2 },
@@ -445,25 +445,25 @@ const styles = StyleSheet.create({
   timestampRight: { textAlign: 'right', marginRight: 2 },
   actionBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 5,
-    backgroundColor: '#F57C00', borderRadius: 20,
+    backgroundColor: '#FF7F00', borderRadius: 32,
     paddingHorizontal: 14, paddingVertical: 7,
     marginTop: 6, alignSelf: 'flex-start',
   },
   actionBtnText: { color: '#fff', fontWeight: '600', fontSize: 13 },
   chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   chip: {
-    borderWidth: 1, borderColor: '#FFD2A6',
-    borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5,
-    backgroundColor: '#FFF7EE',
+    borderWidth: 1.5, borderColor: '#FF7F00',
+    borderRadius: 32, paddingHorizontal: 14, paddingVertical: 7,
+    backgroundColor: '#FFF6EE',
   },
-  chipText: { color: '#C25E00', fontSize: 12.5, fontWeight: '500' },
+  chipText: { color: '#C2410C', fontSize: 12.5, fontWeight: '600' },
   typingRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     paddingHorizontal: 10, paddingBottom: 8,
   },
   typingBubble: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: '#FFFFFF', borderRadius: 8,
+    backgroundColor: '#FFFFFF', borderRadius: 24, borderWidth: 1.5, borderColor: '#FFD7B0',
     paddingHorizontal: 12, paddingVertical: 7,
   },
   typingText: { fontSize: 13, color: '#5E5E5E' },
@@ -473,29 +473,32 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 20,
-    backgroundColor: '#FFF4E8',
+    backgroundColor: '#FFF6EE',
+    borderTopWidth: 1.5,
+    borderTopColor: '#FFD7B0',
   },
   inputRow: {
     flexDirection: 'row', alignItems: 'flex-end',
-    paddingHorizontal: 8, paddingTop: 6,
-    backgroundColor: '#FFF4E8', gap: 8,
+    paddingHorizontal: 12, paddingTop: 8,
+    backgroundColor: '#FFF6EE', gap: 8,
   },
   inputHelperText: {
-    fontSize: 11,
-    color: '#8C6B4E',
-    backgroundColor: '#FFF4E8',
-    paddingHorizontal: 12,
-    paddingTop: 4,
+    fontSize: 12,
+    color: '#C2410C',
+    backgroundColor: '#FFF6EE',
+    paddingHorizontal: 16,
+    paddingTop: 8,
   },
   textInput: {
-    flex: 1, minHeight: 44, maxHeight: 120,
-    backgroundColor: '#FFFFFF', borderRadius: 24,
-    paddingHorizontal: 14, paddingVertical: 10,
-    fontSize: 15, color: '#222',
+    flex: 1, minHeight: 52, maxHeight: 120,
+    backgroundColor: '#FFFFFF', borderRadius: 32,
+    borderWidth: 1.5, borderColor: '#FF7F00',
+    paddingHorizontal: 16, paddingVertical: 12,
+    fontSize: 15, color: '#1A1A1A',
   },
   sendBtn: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: '#F57C00', alignItems: 'center', justifyContent: 'center',
+    width: 52, height: 52, borderRadius: 26,
+    backgroundColor: '#FF7F00', alignItems: 'center', justifyContent: 'center',
   },
   sendBtnDisabled: { backgroundColor: '#FFC88F' },
 });

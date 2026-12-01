@@ -151,12 +151,12 @@ export function ConfirmPaymentModal({
                     <ThemedText style={styles.providerName} numberOfLines={1} ellipsizeMode="tail">{network}</ThemedText>
                   </View>
                 </View>
-                {customerName && (
+                {customerName?.trim() ? (
                   <View style={styles.detailRow}>
                     <ThemedText style={styles.detailLabel}>Customer Name</ThemedText>
                     <ThemedText style={styles.detailValue} numberOfLines={1} ellipsizeMode="tail">{customerName}</ThemedText>
                   </View>
-                )}
+                ) : null}
               </View>
 
               {/* Transaction Status Card */}
@@ -362,4 +362,3 @@ const styles = StyleSheet.create({
 });
 
 export default ConfirmPaymentModal;
-

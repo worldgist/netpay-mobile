@@ -14,6 +14,10 @@ export default function PaymentSuccessScreen() {
   const params = useLocalSearchParams();
   const insets = useSafeAreaInsets();
   const amount = (params.amount as string) || '0';
+  const fee = (params.fee as string) || '0';
+  const totalDebited = (params.totalDebited as string) || String(
+    (parseFloat(amount) || 0) + (parseFloat(fee) || 0),
+  );
   const network = (params.network as string) || '';
   const recipient = (params.recipient as string) || '';
   const serviceType = (params.serviceType as string) || '';
@@ -34,6 +38,7 @@ export default function PaymentSuccessScreen() {
   }, [pinsParam]);
   
   const isEducationPurchase = serviceType.toLowerCase().includes('education');
+  const isBettingPurchase = serviceType.toLowerCase().includes('betting');
   const successCopy = useMemo(() => {
     const value = serviceType.toLowerCase();
     if (value.includes('electricity')) {
@@ -110,6 +115,8 @@ export default function PaymentSuccessScreen() {
           token: token || undefined,
           meterType: meterType || undefined,
           customerName: customerName || undefined,
+          chargeFee: isBettingPurchase ? parseFloat(fee) || 0 : undefined,
+          totalDebited: isBettingPurchase ? parseFloat(totalDebited) || parseFloat(amount) || 0 : undefined,
         },
       };
       await TransactionStorage.addTransaction(transaction);
@@ -117,7 +124,7 @@ export default function PaymentSuccessScreen() {
 
     saveTransaction();
     void refreshTransactions();
-  }, [amount, network, recipient, serviceType, token, meterType, customerName, transactionReference, transactionDate, transactionTime, refreshTransactions]);
+  }, [amount, fee, isBettingPurchase, network, recipient, serviceType, token, meterType, customerName, totalDebited, transactionReference, transactionDate, transactionTime, refreshTransactions]);
 
   const pushSentRef = useRef(false);
 
@@ -189,7 +196,9 @@ export default function PaymentSuccessScreen() {
 
           {/* Amount Display */}
           <View style={styles.amountCard}>
-            <ThemedText style={styles.amountLabel}>Amount Paid</ThemedText>
+            <ThemedText style={styles.amountLabel}>
+              {isBettingPurchase ? 'Betting Amount' : 'Amount Paid'}
+            </ThemedText>
             <View style={styles.amountValueContainer}>
               <ThemedText style={styles.amountValue}>₦{parseFloat(amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</ThemedText>
             </View>
@@ -221,6 +230,22 @@ export default function PaymentSuccessScreen() {
                 <ThemedText style={styles.detailLabel}>Customer</ThemedText>
                 <ThemedText style={styles.detailValue} numberOfLines={1}>{customerName}</ThemedText>
               </View>
+            ) : null}
+            {isBettingPurchase && (parseFloat(fee) || 0) > 0 ? (
+              <>
+                <View style={styles.detailRow}>
+                  <ThemedText style={styles.detailLabel}>Betting Fee</ThemedText>
+                  <ThemedText style={styles.detailValue}>
+                    ₦{(parseFloat(fee) || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </ThemedText>
+                </View>
+                <View style={styles.detailRow}>
+                  <ThemedText style={styles.detailLabel}>Total Debited</ThemedText>
+                  <ThemedText style={styles.detailValue}>
+                    ₦{(parseFloat(totalDebited) || (parseFloat(amount) || 0) + (parseFloat(fee) || 0)).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </ThemedText>
+                </View>
+              </>
             ) : null}
             {meterType ? (
               <View style={styles.detailRow}>
@@ -451,4 +476,3 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
 });
-

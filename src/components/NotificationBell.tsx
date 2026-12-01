@@ -1,9 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Bell } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+const PAGE_SIZE = 10;
 
 interface Notification {
   id: string;
@@ -19,35 +22,44 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const pageRef = useRef(page);
 
   useEffect(() => {
-    const initNotifications = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+    pageRef.current = page;
+  }, [page]);
 
-      setUserId(session.user.id);
-      await fetchNotifications(session.user.id);
-      setupRealtimeSubscription(session.user.id);
-    };
-
-    initNotifications();
-  }, []);
-
-  const fetchNotifications = async (userId: string) => {
-    // Fetch notifications for the user
-    const { data: userNotifications } = await supabase
+  const fetchNotifications = useCallback(async (userId: string, pageToLoad: number) => {
+    setLoading(true);
+    const start = pageToLoad * PAGE_SIZE;
+    const { data: userNotifications, error, count } = await supabase
       .from('notifications')
-      .select('*')
+      .select('*', { count: 'exact' })
       .or(`recipient_type.eq.all,recipient_ids.cs.{${userId}}`)
       .order('created_at', { ascending: false })
-      .limit(20);
+      .range(start, start + PAGE_SIZE - 1);
+
+    if (error) {
+      console.error('Failed to load dashboard notifications:', error);
+      setLoading(false);
+      return;
+    }
 
     if (userNotifications) {
-      // Fetch read status from notification_recipients
-      const { data: recipients } = await supabase
-        .from('notification_recipients')
-        .select('notification_id, is_read')
-        .eq('user_id', userId);
+      const notificationIds = userNotifications.map((notification) => notification.id);
+      const { data: recipients, error: recipientsError } = notificationIds.length
+        ? await supabase
+            .from('notification_recipients')
+            .select('notification_id, is_read')
+            .eq('user_id', userId)
+            .in('notification_id', notificationIds)
+        : { data: [], error: null };
+
+      if (recipientsError) {
+        console.error('Failed to load notification read status:', recipientsError);
+      }
 
       const readStatusMap = new Map(
         recipients?.map(r => [r.notification_id, r.is_read]) || []
@@ -64,10 +76,12 @@ export default function NotificationBell() {
 
       setNotifications(notificationsWithStatus);
       setUnreadCount(notificationsWithStatus.filter(n => !n.is_read).length);
+      setTotalCount(count || 0);
     }
-  };
+    setLoading(false);
+  }, []);
 
-  const setupRealtimeSubscription = (userId: string) => {
+  const setupRealtimeSubscription = useCallback((userId: string) => {
     // Subscribe to new notifications
     const channel = supabase
       .channel('notifications-changes')
@@ -79,22 +93,18 @@ export default function NotificationBell() {
           table: 'notifications',
         },
         async (payload) => {
-          const newNotif = payload.new as any;
+          const newNotif = payload.new as {
+            id: string;
+            recipient_type: string;
+            recipient_ids: string[] | null;
+          };
           
           // Check if notification is for this user
           if (
             newNotif.recipient_type === 'all' ||
             newNotif.recipient_ids?.includes(userId)
           ) {
-            setNotifications(prev => [{
-              id: newNotif.id,
-              title: newNotif.title,
-              message: newNotif.message,
-              created_at: newNotif.created_at,
-              recipient_id: userId,
-              is_read: false,
-            }, ...prev]);
-            setUnreadCount(prev => prev + 1);
+            await fetchNotifications(userId, pageRef.current);
           }
         }
       )
@@ -107,17 +117,17 @@ export default function NotificationBell() {
           filter: `user_id=eq.${userId}`,
         },
         (payload) => {
-          const updated = payload.new as any;
-          setNotifications(prev =>
-            prev.map(n =>
-              n.id === updated.notification_id
-                ? { ...n, is_read: updated.is_read }
-                : n
-            )
-          );
-          if (updated.is_read) {
-            setUnreadCount(prev => Math.max(0, prev - 1));
-          }
+          const updated = payload.new as { notification_id: string; is_read: boolean };
+          setNotifications((current) => {
+            const previous = current.find((notification) => notification.id === updated.notification_id);
+            if (!previous || previous.is_read === updated.is_read) return current;
+            setUnreadCount((count) => Math.max(0, count + (updated.is_read ? -1 : 1)));
+            return current.map((notification) =>
+              notification.id === updated.notification_id
+                ? { ...notification, is_read: updated.is_read }
+                : notification
+            );
+          });
         }
       )
       .subscribe();
@@ -125,7 +135,22 @@ export default function NotificationBell() {
     return () => {
       supabase.removeChannel(channel);
     };
-  };
+  }, [fetchNotifications]);
+
+  useEffect(() => {
+    const initNotifications = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) setUserId(session.user.id);
+    };
+
+    void initNotifications();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    void fetchNotifications(userId, 0);
+    return setupRealtimeSubscription(userId);
+  }, [userId, fetchNotifications, setupRealtimeSubscription]);
 
   const markAsRead = async (notificationId: string) => {
     if (!userId) return;
@@ -174,10 +199,19 @@ export default function NotificationBell() {
   const handleOpenChange = async (open: boolean) => {
     setIsOpen(open);
     
+    if (open && userId) {
+      await fetchNotifications(userId, page);
+    }
+
     if (open && notifications.length > 0 && unreadCount > 0) {
-      // Mark all as read when opening
       await markAllAsRead();
     }
+  };
+
+  const changePage = async (nextPage: number) => {
+    if (!userId || nextPage < 0 || nextPage >= Math.ceil(totalCount / PAGE_SIZE)) return;
+    setPage(nextPage);
+    await fetchNotifications(userId, nextPage);
   };
 
   const formatTime = (timestamp: string) => {
@@ -217,7 +251,9 @@ export default function NotificationBell() {
           )}
         </div>
         <ScrollArea className="h-[400px] bg-[#FFF8F0]">
-          {notifications.length === 0 ? (
+          {loading ? (
+            <div className="p-8 text-center text-sm text-[#CC6600]">Loading notifications…</div>
+          ) : notifications.length === 0 ? (
             <div className="p-8 text-center">
               <Bell className="w-12 h-12 text-[#FFB366] mx-auto mb-3" />
               <p className="text-[#CC6600] text-sm font-medium">No notifications yet</p>
@@ -258,6 +294,31 @@ export default function NotificationBell() {
             </div>
           )}
         </ScrollArea>
+        {totalCount > PAGE_SIZE && (
+          <div className="flex items-center justify-between border-t border-[#FFE5CC] bg-white px-3 py-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void changePage(page - 1)}
+              disabled={loading || page === 0}
+              aria-label="Previous notifications">
+              <ChevronLeft className="h-4 w-4" />
+              Previous
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Page {page + 1} of {Math.ceil(totalCount / PAGE_SIZE)}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void changePage(page + 1)}
+              disabled={loading || page + 1 >= Math.ceil(totalCount / PAGE_SIZE)}
+              aria-label="Next notifications">
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

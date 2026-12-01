@@ -19,7 +19,7 @@ export const DEFAULT_VENDING_PROVIDERS: VendingProviders = {
   data: 'smeplug',
   cable: 'mobilenig',
   electricity: 'vtpass',
-  betting: 'ebills',
+  betting: 'pairgate',
 };
 
 export function normalizeVendingProvider(raw: unknown): string {
@@ -62,8 +62,7 @@ type BillService = keyof VendingProviders;
 function coerceBillVendingProvider(provider: string, fallback: string, service: BillService = "airtime") {
   const normalized = normalizeVendingProvider(provider);
   if (service === "betting") {
-    if (!normalized || normalized === "plustive") return fallback;
-    return normalized;
+    return "pairgate";
   }
   if (normalized === "plustive" && service !== "airtime" && service !== "data") {
     return "mobilenig";

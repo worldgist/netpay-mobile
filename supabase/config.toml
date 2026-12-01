@@ -1,7 +1,7 @@
 project_id = "uicpugjnpldfxsfmmhxd"
 
 [auth]
-site_url = "https://app.netppay.com"
+site_url = "https://netppay.com"
 additional_redirect_urls = [
   "https://app.netppay.com/**",
   "https://netppay.com/**",
@@ -140,6 +140,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.fetch-ebills-transactions]
+verify_jwt = true
+
+[functions.fetch-pairgate-betting-providers]
 verify_jwt = true
 
 [functions.process-pending-ebills-transactions]
@@ -297,4 +300,3 @@ verify_jwt = true
 
 [functions.fetch-admin-audits]
 verify_jwt = true
-

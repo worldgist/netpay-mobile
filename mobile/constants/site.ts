@@ -1,7 +1,9 @@
 /** Canonical Expo web URL (auth emails, share links, universal links). */
 export const NETPAY_SITE_URL = (
   process.env.EXPO_PUBLIC_SITE_URL || "https://netppay.com"
-).replace(/\/$/, "");
+)
+  .replace(/\/$/, "")
+  .replace(/^https?:\/\/app\.netppay\.com(?=\/|$)/i, "https://netppay.com");
 
 /** ChatGPT MCP / OAuth host — consent must only POST tokens here. */
 export const NETPAY_MCP_URL = (

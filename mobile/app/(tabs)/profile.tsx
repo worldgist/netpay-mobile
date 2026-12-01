@@ -616,47 +616,29 @@ export default function ProfileScreen() {
 
 
 
-          <ProfileMenuRow
-
-            icon="notifications"
-
-            title="Notifications"
-
-            description={notificationsEnabled ? 'Notifications are enabled' : 'Enable notifications for updates and alerts'}
-
-            showDivider
-
-            right={
-
-              <Switch
-
-                value={notificationsEnabled}
-
-                onValueChange={handleToggleNotifications}
-
-                trackColor={{ false: '#E5E7EB', true: '#FFD4A8' }}
-
-                thumbColor={notificationsEnabled ? '#FF7F00' : '#FFFFFF'}
-
-                ios_backgroundColor="#E5E7EB"
-
-                disabled={showInitialPlaceholder || notificationsUpdating || !userId}
-
-              />
-
-            }
-
-            disabled={showInitialPlaceholder || notificationsUpdating || !userId}
-
-            onPress={() => {
-
-              if (showInitialPlaceholder || notificationsUpdating || !userId) return;
-
-              handleToggleNotifications(!notificationsEnabled);
-
-            }}
-
-          />
+          {Platform.OS !== 'web' && (
+            <ProfileMenuRow
+              icon="notifications"
+              title="Notifications"
+              description={notificationsEnabled ? 'Notifications are enabled' : 'Enable notifications for updates and alerts'}
+              showDivider
+              right={
+                <Switch
+                  value={notificationsEnabled}
+                  onValueChange={handleToggleNotifications}
+                  trackColor={{ false: '#E5E7EB', true: '#FFD4A8' }}
+                  thumbColor={notificationsEnabled ? '#FF7F00' : '#FFFFFF'}
+                  ios_backgroundColor="#E5E7EB"
+                  disabled={showInitialPlaceholder || notificationsUpdating || !userId}
+                />
+              }
+              disabled={showInitialPlaceholder || notificationsUpdating || !userId}
+              onPress={() => {
+                if (showInitialPlaceholder || notificationsUpdating || !userId) return;
+                handleToggleNotifications(!notificationsEnabled);
+              }}
+            />
+          )}
 
 
 
@@ -724,55 +706,33 @@ export default function ProfileScreen() {
 
 
 
-          <ProfileMenuRow
-
-            icon="fingerprint"
-
-            title="Biometric Login"
-
-            description={
-
-              biometricEnabled
-
-                ? 'Use fingerprint or Face ID to sign in'
-
-                : 'Enable fingerprint or Face ID sign in'
-
-            }
-
-            showDivider
-
-            right={
-
-              <Switch
-
-                value={biometricEnabled}
-
-                onValueChange={handleToggleBiometric}
-
-                trackColor={{ false: '#E5E7EB', true: '#FFD4A8' }}
-
-                thumbColor={biometricEnabled ? '#FF7F00' : '#FFFFFF'}
-
-                ios_backgroundColor="#E5E7EB"
-
-                disabled={showInitialPlaceholder || biometricUpdating || !userId}
-
-              />
-
-            }
-
-            disabled={showInitialPlaceholder || biometricUpdating || !userId}
-
-            onPress={() => {
-
-              if (showInitialPlaceholder || biometricUpdating || !userId) return;
-
-              handleToggleBiometric(!biometricEnabled);
-
-            }}
-
-          />
+          {Platform.OS !== 'web' && (
+            <ProfileMenuRow
+              icon="fingerprint"
+              title="Biometric Login"
+              description={
+                biometricEnabled
+                  ? 'Use fingerprint or Face ID to sign in'
+                  : 'Enable fingerprint or Face ID sign in'
+              }
+              showDivider
+              right={
+                <Switch
+                  value={biometricEnabled}
+                  onValueChange={handleToggleBiometric}
+                  trackColor={{ false: '#E5E7EB', true: '#FFD4A8' }}
+                  thumbColor={biometricEnabled ? '#FF7F00' : '#FFFFFF'}
+                  ios_backgroundColor="#E5E7EB"
+                  disabled={showInitialPlaceholder || biometricUpdating || !userId}
+                />
+              }
+              disabled={showInitialPlaceholder || biometricUpdating || !userId}
+              onPress={() => {
+                if (showInitialPlaceholder || biometricUpdating || !userId) return;
+                handleToggleBiometric(!biometricEnabled);
+              }}
+            />
+          )}
 
 
 
@@ -1293,5 +1253,4 @@ const styles = StyleSheet.create({
   },
 
 });
-
 

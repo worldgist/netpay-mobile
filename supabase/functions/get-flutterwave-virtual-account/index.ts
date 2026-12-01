@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { flutterwaveFetch } from "../_shared/flutterwave-http.ts";
+import { getFlutterwaveSecretKeyFromEnv } from "../_shared/flutterwave-secrets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,25 +36,6 @@ serve(async (req) => {
       throw new Error("Unauthorized");
     }
 
-    const { data: existingAccount } = await supabase
-      .from("virtual_accounts")
-      .select("account_number, bank_name, account_name, bank_code, tracking_reference")
-      .eq("user_id", user.id)
-      .eq("provider", "flutterwave")
-      .eq("bank_code", FLUTTERWAVE_BANK_CODE)
-      .maybeSingle();
-
-    if (existingAccount) {
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data: existingAccount,
-          existing: true,
-        }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
     const { data: savedNinRow } = await supabase
       .from("user_nin")
       .select("nin")
@@ -67,26 +49,29 @@ serve(async (req) => {
       throw new Error("Missing required parameters");
     }
 
-    const resolvedType = String(identityType || (nin ? "nin" : "nin")).toLowerCase();
-    let identityValue = String(identityNumber || nin || savedNinRow?.nin || bvn || "").replace(/\D/g, "");
-
-    if (identityValue.length !== 11) {
-      throw new Error("NIN must be 11 digits");
+    const inferredType = bvn ? "bvn" : (nin || savedNinRow?.nin ? "nin" : "");
+    const resolvedType = String(identityType || inferredType).toLowerCase();
+    if (resolvedType !== "nin" && resolvedType !== "bvn") {
+      throw new Error("Identity type must be NIN or BVN");
     }
 
-    if (resolvedType !== "nin") {
-      throw new Error("Only NIN is supported for virtual account creation");
+    const identityInput = identityNumber || (resolvedType === "bvn" ? bvn : nin || savedNinRow?.nin);
+    const identityValue = typeof identityInput === "string" ? identityInput.trim() : "";
+    if (!/^\d{11}$/.test(identityValue)) {
+      throw new Error(`${resolvedType.toUpperCase()} must be 11 digits`);
     }
 
-    const { requireFlutterwaveSecretKey } = await import("../_shared/flutterwave-secrets.ts");
-    const secretKey = await requireFlutterwaveSecretKey(supabase);
+    const secretKey = getFlutterwaveSecretKeyFromEnv();
+    if (!secretKey) {
+      throw new Error("FLUTTERWAVE_SECRET_KEY is not configured in Supabase Edge Function secrets");
+    }
 
     const nameParts = String(name).trim().split(/\s+/).filter(Boolean);
     const firstname = nameParts[0] || "User";
     const lastname = nameParts.slice(1).join(" ") || firstname;
     const phoneDigits = String(phoneNumber).replace(/\D/g, "");
     const phonenumber = phoneDigits.length > 10 ? phoneDigits.slice(-10) : phoneDigits;
-    const txRef = `netpay-${user.id.slice(0, 8)}-${Date.now()}`;
+    const txRef = `netpay-v2-${user.id.slice(0, 8)}-${Date.now()}`;
 
     const requestBody = {
       email,
@@ -96,14 +81,22 @@ serve(async (req) => {
       firstname,
       lastname,
       narration: "NetPay Wallet Funding",
-      nin: identityValue,
+      ...(resolvedType === "bvn" ? { bvn: identityValue } : { nin: identityValue }),
     };
 
-    console.log("Creating Flutterwave virtual account for:", {
-      email,
-      tx_ref: txRef,
-      phonenumber,
-    });
+    const { error: deleteExistingAccountError } = await supabase
+      .from("virtual_accounts")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("provider", "flutterwave")
+      .eq("bank_code", FLUTTERWAVE_BANK_CODE);
+
+    if (deleteExistingAccountError) {
+      console.error("Failed to remove existing Flutterwave virtual account:", deleteExistingAccountError);
+      throw new Error("Could not remove your previous account. Please try again.");
+    }
+
+    console.log("Creating Flutterwave virtual account:", { tx_ref: txRef });
 
     const flutterwaveResponse = await flutterwaveFetch(secretKey, "/virtual-account-numbers", {
       method: "POST",
@@ -118,7 +111,7 @@ serve(async (req) => {
         flutterwaveData.message ||
         flutterwaveData.data?.response_message ||
         "Failed to create Flutterwave virtual account";
-      console.error("Flutterwave API error:", errorMsg, flutterwaveData);
+      console.error("Flutterwave API error:", errorMsg);
       throw new Error(errorMsg);
     }
 
@@ -136,8 +129,8 @@ serve(async (req) => {
         account_number: account.account_number,
         account_name: accountName,
         tracking_reference: trackingReference,
-        nin: identityValue,
-        bvn: null,
+        nin: resolvedType === "nin" ? identityValue : null,
+        bvn: resolvedType === "bvn" ? identityValue : null,
         provider: "flutterwave",
         updated_at: new Date().toISOString(),
       },
@@ -149,19 +142,21 @@ serve(async (req) => {
       throw new Error("Virtual account created but could not be saved");
     }
 
-    const { error: ninUpsertError } = await supabase.from("user_nin").upsert(
-      {
-        user_id: user.id,
-        nin: identityValue,
-        provider: "flutterwave",
-        verified_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
+    if (resolvedType === "nin") {
+      const { error: ninUpsertError } = await supabase.from("user_nin").upsert(
+        {
+          user_id: user.id,
+          nin: identityValue,
+          provider: "flutterwave",
+          verified_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
 
-    if (ninUpsertError) {
-      console.warn("Virtual account saved but failed to store user NIN:", ninUpsertError);
+      if (ninUpsertError) {
+        console.warn("Virtual account saved but failed to store user NIN:", ninUpsertError);
+      }
     }
 
     return new Response(

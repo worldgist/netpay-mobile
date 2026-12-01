@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,11 +45,7 @@ export default function BettingManagement() {
   const [providerFilter, setProviderFilter] = useState("all");
   const { toast } = useToast();
 
-  useEffect(() => {
-    fetchTransactions();
-  }, [statusFilter, providerFilter]);
-
-  const fetchTransactions = async () => {
+  const fetchTransactions = useCallback(async () => {
     try {
       setLoadingTransactions(true);
       let query = supabase
@@ -89,19 +85,39 @@ export default function BettingManagement() {
     } finally {
       setLoadingTransactions(false);
     }
-  };
+  }, [providerFilter, statusFilter, toast]);
+
+  useEffect(() => {
+    fetchTransactions();
+  }, [fetchTransactions]);
 
   const getStatusBadgeVariant = (status: string) => {
-    switch (status.toLowerCase()) {
+    switch (status.trim().toLowerCase()) {
       case 'completed':
+      case 'complete':
+      case 'success':
+      case 'successful':
+      case 'succeeded':
         return 'default';
       case 'pending':
+      case 'processing':
         return 'secondary';
       case 'failed':
         return 'destructive';
       default:
         return 'outline';
     }
+  };
+
+  const getStatusLabel = (status: string) => {
+    const normalized = status.trim().toLowerCase();
+    if (["completed", "complete", "success", "successful", "succeeded"].includes(normalized)) {
+      return "Successful";
+    }
+    if (normalized === "processing" || normalized === "pending") {
+      return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+    }
+    return status;
   };
 
   const getBettingProviderLogo = (provider: string) => {
@@ -113,7 +129,15 @@ export default function BettingManagement() {
       'BETKING': '/betking.png',
       'BETWAY': '/betway.png',
       'ACCESSBET': '/accessbet.png',
+      'BETGR8': '/betgr8.png',
+      'MSPORT': '/msport.png',
       'MERRYBET': '/merrybet.png',
+      'SUREBET': '/surebet.png',
+      'HALLABET': '/hallabet.png',
+      'GREENLOTTO': '/greenlotto.png',
+      'MLOTTO': '/mlotto.png',
+      'FRAPAPA': '/frapapa.png',
+      'BETBABA': '/betbaba.png',
       'BANGBET': '/bangbet.png',
       'BETLAND': '/betland.png',
       'BETLION': '/betlion.png',
@@ -159,6 +183,18 @@ export default function BettingManagement() {
           </header>
 
           <div className="p-6 space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Betting Vending Provider</CardTitle>
+                <CardDescription>
+                  New betting purchases are vended through PairGate.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Badge variant="secondary">PairGate</Badge>
+              </CardContent>
+            </Card>
+
             {/* Betting Transactions */}
             <Card>
               <CardHeader>
@@ -200,6 +236,7 @@ export default function BettingManagement() {
                       <SelectItem value="all">All Status</SelectItem>
                       <SelectItem value="completed">Completed</SelectItem>
                       <SelectItem value="pending">Pending</SelectItem>
+                      <SelectItem value="processing">Processing</SelectItem>
                       <SelectItem value="failed">Failed</SelectItem>
                     </SelectContent>
                   </Select>
@@ -239,8 +276,9 @@ export default function BettingManagement() {
                         <TableHead>Reference</TableHead>
                         <TableHead>User</TableHead>
                         <TableHead>Betting Provider</TableHead>
+                        <TableHead>Vended Through</TableHead>
                         <TableHead>Account Number</TableHead>
-                        <TableHead>Amount</TableHead>
+                        <TableHead>Betting Amount</TableHead>
                         <TableHead>Charge Fee</TableHead>
                         <TableHead>Balance</TableHead>
                         <TableHead>Status</TableHead>
@@ -250,13 +288,13 @@ export default function BettingManagement() {
                     <TableBody>
                       {loadingTransactions ? (
                         <TableRow>
-                          <TableCell colSpan={9} className="text-center text-muted-foreground">
+                          <TableCell colSpan={10} className="text-center text-muted-foreground">
                             Loading transactions...
                           </TableCell>
                         </TableRow>
                       ) : filteredTransactions.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={9} className="text-center text-muted-foreground">
+                          <TableCell colSpan={10} className="text-center text-muted-foreground">
                             No betting transactions found
                           </TableCell>
                         </TableRow>
@@ -291,6 +329,9 @@ export default function BettingManagement() {
                                 </div>
                               )}
                             </TableCell>
+                            <TableCell>
+                              {txn.vending_provider === "pairgate" ? "PairGate" : txn.vending_provider ? "Legacy provider" : "—"}
+                            </TableCell>
                             <TableCell className="font-mono text-sm">
                               <div>{txn.account_number || 'N/A'}</div>
                               {txn.phone_number && (
@@ -301,12 +342,9 @@ export default function BettingManagement() {
                               )}
                             </TableCell>
                             <TableCell>
-                              <div className="font-semibold">{formatNaira(txn.amount || 0)}</div>
-                              {txn.purchase_amount && (
-                                <div className="text-xs text-muted-foreground">
-                                  Base: {formatNaira(txn.purchase_amount)}
-                                </div>
-                              )}
+                              <div className="font-semibold">
+                                {formatNaira(txn.purchase_amount ?? Math.max((txn.amount || 0) - (txn.charge_fee || 0), 0))}
+                              </div>
                             </TableCell>
                             <TableCell>
                               {txn.charge_fee ? formatNaira(txn.charge_fee) : '-'}
@@ -316,7 +354,7 @@ export default function BettingManagement() {
                             </TableCell>
                             <TableCell>
                               <Badge variant={getStatusBadgeVariant(txn.status)}>
-                                {txn.status}
+                                {getStatusLabel(txn.status)}
                               </Badge>
                             </TableCell>
                             <TableCell className="text-sm">
@@ -336,5 +374,3 @@ export default function BettingManagement() {
     </SidebarProvider>
   );
 }
-
-

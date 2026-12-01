@@ -70,18 +70,14 @@ export function useContentPage(pageType: string) {
         const page = (data?.[0] as ContentPage | undefined) ?? null;
         if (cancelled) return;
 
-        // Prefer bundled legal copy when CMS content is missing or still the short seed stub.
+        // Published CMS content is authoritative, regardless of its length.
         const local = fallbackPage(pageType);
-        const cmsLooksStale =
-          !!local &&
-          (!page?.content?.trim() ||
-            page.content.length < Math.min(1500, local.content.length * 0.4));
-
-        if (cmsLooksStale && local) {
+        if (page) {
+          setContent(page);
+          setError(null);
+        } else if (local) {
           setContent(local);
           setError(null);
-        } else if (page) {
-          setContent(page);
         } else {
           setError(`Content page "${pageType}" not found`);
           setContent(null);

@@ -32,6 +32,7 @@ type PinLoginPayload = {
   token?: string;
   otpType?: string;
   error?: string;
+  message?: string;
   code?: string;
   attemptsUsed?: number;
   attemptsRemaining?: number;
@@ -74,6 +75,7 @@ export default function SignInPinScreen() {
   const [hydrated, setHydrated] = useState(false);
   const [showWrongPinModal, setShowWrongPinModal] = useState(false);
   const [showSuspendedModal, setShowSuspendedModal] = useState(false);
+  const [pinFailureTitle, setPinFailureTitle] = useState('Wrong PIN');
   const [wrongPinMessage, setWrongPinMessage] = useState(
     'The PIN you entered is incorrect. Please try again.',
   );
@@ -133,21 +135,28 @@ export default function SignInPinScreen() {
       resetPinInputs();
 
       const code = payload?.code;
+      const normalizedCode = typeof code === 'string' ? code.toUpperCase() : '';
+      const message = payload?.error || payload?.message || fallbackMessage;
       const remaining =
         typeof payload?.attemptsRemaining === 'number'
           ? payload.attemptsRemaining
           : null;
 
-      if (code === 'ACCOUNT_SUSPENDED') {
+      if (normalizedCode === 'ACCOUNT_SUSPENDED') {
         setAttemptsRemaining(0);
         setShowSuspendedModal(true);
         return;
       }
 
-      if (code === 'INVALID_PIN') {
+      const isIncorrectPin =
+        ['INVALID_PIN', 'PIN_INVALID', 'INVALID_CREDENTIALS'].includes(normalizedCode) ||
+        /(?:incorrect|wrong|invalid).{0,20}pin|pin.{0,20}(?:incorrect|wrong|invalid)/i.test(message || '');
+
+      if (isIncorrectPin) {
+        setPinFailureTitle('Wrong PIN');
         setAttemptsRemaining(remaining);
         setWrongPinMessage(
-          payload?.error ||
+          message ||
             (remaining != null
               ? `Incorrect PIN. You have ${remaining} attempt${remaining === 1 ? '' : 's'} remaining before your account is suspended.`
               : 'The PIN you entered is incorrect. Please try again.'),
@@ -156,10 +165,10 @@ export default function SignInPinScreen() {
         return;
       }
 
-      Alert.alert(
-        'PIN Login',
-        payload?.error || fallbackMessage || 'Unable to verify your PIN. Please try again.',
-      );
+      setPinFailureTitle('PIN Login');
+      setAttemptsRemaining(null);
+      setWrongPinMessage(message || 'Unable to verify your PIN. Please try again.');
+      setShowWrongPinModal(true);
     },
     [resetPinInputs],
   );
@@ -213,7 +222,7 @@ export default function SignInPinScreen() {
       if (!token) {
         setLoading(false);
         submittingRef.current = false;
-        Alert.alert('PIN Login', 'Invalid response from authentication service. Please try again.');
+        handlePinFailure(null, 'Invalid response from authentication service. Please try again.');
         return;
       }
 
@@ -226,7 +235,10 @@ export default function SignInPinScreen() {
       if (verifyError || !verifyData?.session) {
         setLoading(false);
         submittingRef.current = false;
-        Alert.alert('PIN Login', verifyError?.message || 'Unable to sign you in with PIN. Please try again.');
+        handlePinFailure(
+          null,
+          verifyError?.message || 'Unable to sign you in with PIN. Please try again.',
+        );
         return;
       }
 
@@ -244,11 +256,12 @@ export default function SignInPinScreen() {
       submittingRef.current = false;
       resetPinInputs();
 
-      if (invokeError instanceof Error) {
-        Alert.alert('PIN Login', invokeError.message || 'Unable to verify your PIN. Please try again.');
-      } else {
-        Alert.alert('PIN Login', 'Unable to verify your PIN. Please try again.');
-      }
+      handlePinFailure(
+        null,
+        invokeError instanceof Error
+          ? invokeError.message || 'Unable to verify your PIN. Please try again.'
+          : 'Unable to verify your PIN. Please try again.',
+      );
     }
   }, [email, pin, returnTo, router, handlePinFailure, resetPinInputs]);
 
@@ -398,7 +411,7 @@ export default function SignInPinScreen() {
             <View style={styles.errorIconCircle}>
               <MaterialIcons name="close" size={40} color="#fff" />
             </View>
-            <ThemedText style={styles.modalTitle}>Wrong PIN</ThemedText>
+            <ThemedText style={styles.modalTitle}>{pinFailureTitle}</ThemedText>
             <ThemedText style={styles.modalMessage}>{wrongPinMessage}</ThemedText>
             {attemptsRemaining != null ? (
               <ThemedText style={styles.attemptsText}>

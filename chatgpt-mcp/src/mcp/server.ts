@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AuthedSession } from "../oauth/tokens.js";
 import { WIDGETS } from "../widgets/html.js";
+import { NETPAY_LOGO_DATA_URI } from "../widgets/netpay-logo.js";
 import * as readTools from "../tools/read.js";
 import * as prepareTools from "../tools/prepare.js";
 import * as confirmTools from "../tools/confirm.js";
@@ -10,7 +11,16 @@ import type { ToolContext } from "../tools/context.js";
 export function createMcpServer(session: AuthedSession, ip?: string | null): McpServer {
   const server = new McpServer({
     name: "netpay",
+    title: "NetPay",
     version: "1.0.0",
+    icons: [
+      {
+        src: NETPAY_LOGO_DATA_URI,
+        mimeType: "image/png",
+        sizes: ["400x400"],
+        theme: "light",
+      },
+    ],
   });
 
   const ctx: ToolContext = { session, ip };

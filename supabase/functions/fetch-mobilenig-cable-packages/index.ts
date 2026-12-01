@@ -4,7 +4,6 @@ import {
   getMobilenigBalance,
   getMobilenigHealthSummary,
   getMobilenigPackages,
-  getMobilenigPublicKey,
   getMobilenigUniqueAccountDetails,
   getMobilenigWalletHistory,
   MOBILENIG_CABLE_SERVICES,
@@ -263,8 +262,6 @@ serve(async (req) => {
   }
 
   try {
-    getMobilenigPublicKey();
-
     const auth = await requireAuth(req);
     if (auth.error) return auth.error;
 

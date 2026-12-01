@@ -47,6 +47,8 @@ type DetailTransaction = {
     examType?: string;
     pins?: { Serial?: string; Pin?: string }[];
     account_number?: string;
+    purchase_amount?: number | string | null;
+    charge_fee?: number | string | null;
     vending_provider?: string;
     transactionType?: string;
     sourceTable?: string;
@@ -332,6 +334,9 @@ const getDisplayFee = (
   txnCategory: string,
   transferWithFee: boolean,
 ) => {
+  if (txnCategory === 'betting' && txn.metadata?.charge_fee != null) {
+    return Number(txn.metadata.charge_fee) || 0;
+  }
   if (transferWithFee && txn.metadata?.transferFee != null) {
     return txn.metadata.transferFee;
   }
@@ -1164,13 +1169,17 @@ function TransactionDetailsScreen() {
 
         if (error) throw error;
         if (data) {
+          const bettingFee = Number(data.charge_fee) || 0;
+          const bettingAmount = data.purchase_amount != null
+            ? Number(data.purchase_amount) || 0
+            : Math.max((Number(data.amount) || 0) - bettingFee, 0);
           const description = data.account_number
             ? `Betting purchase • ${data.account_number}`
             : 'Betting purchase';
           detail = {
             id: data.id,
             type: 'debit',
-            amount: Number(data.amount) || 0,
+            amount: bettingAmount,
             status: data.status || 'Completed',
             reference: data.reference,
             description,
@@ -1188,8 +1197,9 @@ function TransactionDetailsScreen() {
             metadata: {
               account_number: data.account_number,
               vending_provider: data.vending_provider,
-              purchase_amount: data.purchase_amount,
-              charge_fee: data.charge_fee,
+              purchase_amount: bettingAmount,
+              charge_fee: bettingFee,
+              totalDebited: Number(data.amount) || bettingAmount + bettingFee,
             },
           };
         }
@@ -1444,8 +1454,8 @@ function TransactionDetailsScreen() {
             </div>
 
             <div class="amount-section">
-              <div class="amount-label">${showFundWalletLogo ? 'Amount Added' : isFundingFeeTxn ? 'Amount Debited' : transaction.type === 'credit' ? 'Amount Received' : 'Amount Sent'}</div>
-              <div class="amount-value">${transaction.type === 'credit' ? '+' : '-'}${formatCurrency(transaction.amount)}</div>
+              <div class="amount-label">${amountLabel}</div>
+              <div class="amount-value">${transaction.type === 'credit' ? '+' : '-'}${formatCurrency(displayAmount)}</div>
               <div class="status-badge">${getStatusLabel(transaction.status)}</div>
             </div>
 
@@ -1518,6 +1528,16 @@ function TransactionDetailsScreen() {
               <div class="info-row">
                 <span class="info-label">Provider</span>
                 <span class="info-value">${transaction.provider}</span>
+              </div>
+              ` : ''}
+              ${category === 'betting' && feeAmount > 0 ? `
+              <div class="info-row">
+                <span class="info-label">Betting Fee</span>
+                <span class="info-value">${formatCurrency(feeAmount)}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">Total Debited</span>
+                <span class="info-value">${formatCurrency(totalDebited)}</span>
               </div>
               ` : ''}
               `}
@@ -1611,7 +1631,7 @@ function TransactionDetailsScreen() {
                 <span class="info-value">${transaction.metadata.account_number}</span>
               </div>
               ` : ''}
-              ${transaction.metadata?.vending_provider ? `
+              ${category !== 'betting' && transaction.metadata?.vending_provider ? `
               <div class="info-row">
                 <span class="info-label">Vending Provider</span>
                 <span class="info-value">${transaction.metadata.vending_provider.toUpperCase()}</span>
@@ -1666,9 +1686,11 @@ function TransactionDetailsScreen() {
     ? 'Amount Added'
     : isFundingFeeTxn
       ? 'Amount Debited'
-      : transaction.type === 'credit'
-        ? 'Amount Received'
-        : 'Amount Sent';
+      : category === 'betting'
+        ? 'Betting Amount'
+        : transaction.type === 'credit'
+          ? 'Amount Received'
+          : 'Amount Sent';
 
   const buildShareMessage = () => {
     const sign = transaction.type === 'credit' ? '+' : '-';
@@ -1680,6 +1702,11 @@ function TransactionDetailsScreen() {
       `Reference: ${transaction.reference || 'N/A'}`,
       `Transaction ID: ${transaction.id}`,
     ];
+
+    if (category === 'betting' && feeAmount > 0) {
+      lines.splice(2, 0, `Betting Fee: ${formatCurrencyPlain(feeAmount)}`);
+      lines.splice(3, 0, `Total Debited: ${formatCurrencyPlain(totalDebited)}`);
+    }
 
     if (category === 'wallet') {
       if (transaction.metadata?.transactionType) {
@@ -1719,7 +1746,7 @@ function TransactionDetailsScreen() {
       })
       .filter(Boolean)
       .join('\n');
-    const amountText = `${transaction.type === 'credit' ? '+' : '-'} NGN ${Math.abs(transaction.amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const amountText = `${transaction.type === 'credit' ? '+' : '-'} NGN ${Math.abs(displayAmount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const safeName = String(transaction.reference || transaction.id || 'receipt').replace(/[^a-zA-Z0-9-]/g, '');
 
     try {
@@ -1747,6 +1774,8 @@ function TransactionDetailsScreen() {
           { label: 'Account number', value: transaction.metadata?.accountNumber || transaction.metadata?.account_number || '' },
           { label: 'Bank', value: transaction.metadata?.bankName || '' },
           { label: 'Date', value: getTransactionDisplayDateTime(transaction) },
+          { label: 'Betting fee', value: category === 'betting' && feeAmount > 0 ? formatCurrencyPlain(feeAmount) : '' },
+          { label: 'Total debited', value: category === 'betting' && feeAmount > 0 ? formatCurrencyPlain(totalDebited) : '' },
           { label: 'Reference', value: transaction.reference || '' },
           { label: 'Transaction ID', value: transaction.id },
         ],
@@ -1786,7 +1815,10 @@ function TransactionDetailsScreen() {
   const recipientDisplay = getRecipientDisplay(transaction, category);
   const transactionIdDisplay = transaction.reference || transaction.id;
   const showRecipient = Boolean(recipientDisplay) && !showFundWalletLogo;
-  const showFeeRow = category !== 'airtime' && category !== 'data';
+  const totalDebited = category === 'betting'
+    ? Number(transaction.metadata?.totalDebited) || displayAmount + feeAmount
+    : Number(transaction.metadata?.totalDebited) || displayAmount;
+  const showFeeRow = category !== 'airtime' && category !== 'data' && category !== 'betting';
 
   const handleSubmitReport = async () => {
     const trimmedMessage = reportMessage.trim();
@@ -1920,7 +1952,17 @@ function TransactionDetailsScreen() {
             <View style={styles.detailsCard}>
               <ThemedText style={styles.serviceTitle}>{serviceDisplayTitle}</ThemedText>
 
-              <DetailRow icon="description" label="Amount" value={formatCurrencyPlain(displayAmount)} />
+              <DetailRow
+                icon="description"
+                label={category === 'betting' ? 'Betting Amount' : 'Amount'}
+                value={formatCurrencyPlain(displayAmount)}
+              />
+              {category === 'betting' && feeAmount > 0 ? (
+                <>
+                  <DetailRow icon="account-balance-wallet" label="Betting Fee" value={formatCurrencyPlain(feeAmount)} />
+                  <DetailRow icon="payments" label="Total Debited" value={formatCurrencyPlain(totalDebited)} />
+                </>
+              ) : null}
               {showRecipient ? (
                 <DetailRow
                   icon="phone"
@@ -2029,7 +2071,7 @@ function TransactionDetailsScreen() {
                       onCopy={() => handleCopy(transaction.metadata?.account_number || '', 'Account ID')}
                     />
                   ) : null}
-                  {transaction.metadata?.vending_provider ? (
+                  {category !== 'betting' && transaction.metadata?.vending_provider ? (
                     <DetailRow
                       icon="store"
                       label="Vending Provider"
@@ -2571,4 +2613,3 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
 });
-

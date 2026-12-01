@@ -25,7 +25,9 @@ export function LandingShell({ children, activeHref }: LandingShellProps) {
   const pathname = usePathname();
   const { width } = useWindowDimensions();
   const isWide = width >= 960;
-  const contentWidth = Math.min(width, 1180);
+  const isCompactHeader = width < 400;
+  const headerPadding = isCompactHeader ? 12 : 20;
+  const headerContentWidth = Math.min(Math.max(width - headerPadding * 2, 0), 1180);
   const current = activeHref || pathname;
 
   // Prefer PIN unlock for returning devices; never jump straight into the dashboard.
@@ -58,8 +60,13 @@ export function LandingShell({ children, activeHref }: LandingShellProps) {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <View style={[styles.headerInner, { width: contentWidth }]}>
+      <View style={[styles.header, { paddingHorizontal: headerPadding }]}>
+        <View
+          style={[
+            styles.headerInner,
+            { width: headerContentWidth },
+            isCompactHeader && styles.headerInnerCompact,
+          ]}>
           <Pressable style={styles.brandRow} onPress={goHome}>
             <Image
               source={require('@/assets/images/logo.png')}
@@ -74,10 +81,14 @@ export function LandingShell({ children, activeHref }: LandingShellProps) {
           {isWide ? <View style={styles.navLinks}>{headerNav}</View> : null}
 
           <View style={styles.headerActions}>
-            <Pressable style={styles.headerSignup} onPress={goSignup}>
+            <Pressable
+              style={[styles.headerSignup, isCompactHeader && styles.headerActionCompact]}
+              onPress={goSignup}>
               <ThemedText style={styles.headerSignupText}>Sign Up</ThemedText>
             </Pressable>
-            <Pressable style={styles.headerLogin} onPress={goLogin}>
+            <Pressable
+              style={[styles.headerLogin, isCompactHeader && styles.headerActionCompact]}
+              onPress={goLogin}>
               <MaterialIcons name="person" size={16} color={BRAND.orange} />
               <ThemedText style={styles.headerLoginText}>Login</ThemedText>
             </Pressable>
@@ -130,6 +141,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
+  },
+  headerInnerCompact: {
+    gap: 14,
   },
   brandRow: {
     flexDirection: 'row',
@@ -195,6 +209,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 16,
     paddingVertical: 10,
+  },
+  headerActionCompact: {
+    paddingHorizontal: 10,
   },
   headerLoginText: {
     color: BRAND.orange,

@@ -1,5 +1,5 @@
 /* NetPay Expo web PWA service worker — enables install + offline shell. */
-const CACHE_NAME = 'netpay-expo-pwa-v5';
+const CACHE_NAME = 'netpay-expo-pwa-v6';
 const PRECACHE_URLS = [
   '/',
   '/auth/login',
@@ -47,12 +47,20 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           // Do not cache OAuth consent navigations (avoid stale unmatched pages).
           if (!isOauthConsent && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, copy);
-              cache.put('/', copy.clone());
-              cache.put('/auth/login', copy.clone());
-            });
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) =>
+                  Promise.all(
+                    [request, '/', '/auth/login'].map((cacheKey) =>
+                      cache.put(cacheKey, response.clone()),
+                    ),
+                  ),
+                )
+                .catch((error) => {
+                  console.error('Unable to cache navigation response:', error);
+                }),
+            );
           }
           return response;
         })

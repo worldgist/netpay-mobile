@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FontAwesome5, MaterialIcons } from '@expo/vector-icons';
 
-export type Social3DVariant = 'x' | 'instagram' | 'facebook' | 'whatsapp' | 'email';
+export type Social3DVariant = 'x' | 'instagram' | 'facebook' | 'whatsapp' | 'youtube' | 'email';
 
 type SocialConfig = {
   face: string;
@@ -36,6 +36,12 @@ const SOCIAL: Record<Social3DVariant, SocialConfig> = {
     shadow: '#1DA851',
     iconColor: '#FFFFFF',
     faIcon: 'whatsapp',
+  },
+  youtube: {
+    face: '#FF0000',
+    shadow: '#CC0000',
+    iconColor: '#FFFFFF',
+    faIcon: 'youtube',
   },
   email: {
     face: '#FF7F00',

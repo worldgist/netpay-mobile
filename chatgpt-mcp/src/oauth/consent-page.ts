@@ -85,9 +85,10 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
     }
     .panel {
       width: 100%;
-      max-width: 440px;
+      max-width: 480px;
       background: var(--card);
-      border-radius: 20px;
+      border-radius: 28px;
+      border: 1.5px solid #FFD7B0;
       box-shadow: 0 10px 30px rgba(26, 43, 74, 0.08);
       padding: 36px 28px 28px;
     }
@@ -114,11 +115,11 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
       margin: 8px 0 0;
     }
     .card {
-      background: var(--brand-soft);
-      border: 1px solid #FFE0C2;
-      border-radius: 14px;
+      background: #FFF6EE;
+      border: 1.5px solid #FF7F00;
+      border-radius: 24px;
       padding: 16px;
-      margin: 22px 0 16px;
+      margin: 16px 0;
     }
     .card h2 {
       margin: 0 0 10px;
@@ -146,11 +147,11 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
     .field { margin-bottom: 12px; }
     input {
       width: 100%;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--input);
+      border-radius: 32px;
+      border: 1.5px solid var(--brand);
+      background: #FFF6EE;
       color: var(--text);
-      padding: 14px 16px;
+      padding: 14px 18px;
       font-size: 16px;
       outline: none;
       transition: border-color .15s ease, box-shadow .15s ease;
@@ -163,7 +164,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
     button {
       width: 100%;
       border: 0;
-      border-radius: 12px;
+      border-radius: 32px;
       padding: 15px 14px;
       font-size: 16px;
       font-weight: 700;
@@ -222,14 +223,25 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
       <p id="subtitle" class="sub">Review what ChatGPT can do with your NetPay account.</p>
 
       <div class="card">
-        <h2>ChatGPT is requesting</h2>
+        <h2>What ChatGPT can do</h2>
         <ul>
-          <li>View your profile, wallet balance, and funding details</li>
-          <li>View recent transactions</li>
-          <li>Prepare airtime, data, bills, education, and transfers</li>
-          <li>Complete payments only after you confirm in ChatGPT</li>
+          <li>View your profile, wallet balance, and funding account</li>
+          <li>View transactions and receipts</li>
+          <li>Prepare airtime and data</li>
+          <li>Prepare electricity, cable TV, and education PINs</li>
+          <li>Prepare a transfer to another NetPay user</li>
         </ul>
-        <p class="note">Scope: ${escapeHtml(params.scope)} · Money never moves on this screen alone.</p>
+        <p class="note">Scope: ${escapeHtml(params.scope)}</p>
+      </div>
+      <div class="card">
+        <h2>Safety</h2>
+        <ul>
+          <li>This screen does not move money</li>
+          <li>A payment runs only after you confirm it</li>
+          <li>Your PIN is entered in the NetPay window and hashed before it is sent</li>
+          <li>ChatGPT never receives your PIN, password, or OTP</li>
+          <li>Betting and flights stay in the NetPay app</li>
+        </ul>
       </div>
 
       <div id="loginBox" class="hidden">

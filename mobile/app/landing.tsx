@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Platform, View, StyleSheet, ActivityIndicator } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
 import { Redirect, usePathname } from 'expo-router';
 import { WebLandingPage } from '@/components/landing/web-landing-page';
 import { AddToHomeScreenBanner } from '@/components/landing/add-to-home-screen';
@@ -7,7 +7,6 @@ import { SeoHead } from '@/components/seo-head';
 import { useAuthSession } from '@/hooks/use-auth-session';
 import { markOnboardingCompleted } from '@/utils/onboarding';
 import { isStandalonePwa } from '@/utils/pwa';
-import { LANDING_BRAND as BRAND } from '@/constants/landing';
 
 export default function LandingScreen() {
   const pathname = usePathname();
@@ -32,14 +31,6 @@ export default function LandingScreen() {
     return <Redirect href="/" />;
   }
 
-  if (!ready) {
-    return (
-      <View style={styles.boot}>
-        <ActivityIndicator size="large" color={BRAND.orange} />
-      </View>
-    );
-  }
-
   return (
     <>
       <SeoHead page="home" />
@@ -54,11 +45,5 @@ export default function LandingScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  boot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#fff',
   },
 });

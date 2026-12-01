@@ -27,6 +27,7 @@ import { syncFlutterwaveFunding } from '@/utils/sync-flutterwave-funding';
 
 const FLUTTERWAVE_BANK_CODE = 'FLW';
 const FLUTTERWAVE_PROVIDER = 'flutterwave';
+const CURRENT_FLUTTERWAVE_ACCOUNT_PREFIX = 'netpay-v2-';
 const VA_CACHE_PREFIX = '@netpay_flw_va_';
 const FUNDING_SYNC_INTERVAL_MS = 5_000;
 const BALANCE_POLL_INTERVAL_MS = 5_000;
@@ -38,6 +39,8 @@ interface VirtualAccount {
   bank_code: string;
   tracking_reference?: string | null;
 }
+
+type IdentityType = 'nin' | 'bvn';
 
 function formatAccountNumber(value: string) {
   const digits = value.replace(/\s/g, '');
@@ -100,15 +103,16 @@ export default function AddMoneyScreen() {
 
   const [virtualAccount, setVirtualAccount] = useState<VirtualAccount | null>(null);
   const [virtualAccounts, setVirtualAccounts] = useState<VirtualAccount[]>([]);
-  const [accountsLoading, setAccountsLoading] = useState(true);
-  const [nin, setNin] = useState('');
+  const [identityType, setIdentityType] = useState<IdentityType>('nin');
+  const [identityNumber, setIdentityNumber] = useState('');
+  const [accountGeneratedThisVisit, setAccountGeneratedThisVisit] = useState(false);
   const [savedNin, setSavedNin] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [isCheckingBalance, setIsCheckingBalance] = useState(false);
   const [isAutoChecking, setIsAutoChecking] = useState(false);
 
-  const effectiveNin = nin.trim() || savedNin || '';
+  const effectiveIdentityNumber = identityNumber.trim() || (identityType === 'nin' ? savedNin || '' : '');
   const maskedSavedNin = savedNin ? `********${savedNin.slice(-3)}` : null;
 
   useEffect(() => {
@@ -222,9 +226,14 @@ export default function AddMoneyScreen() {
             bank_code: row.bank_code,
             tracking_reference: row.tracking_reference,
           }));
+        const hasCurrentFlutterwaveAccount = (accountRows || []).some((row) =>
+          String(row.provider || '').toLowerCase() === FLUTTERWAVE_PROVIDER &&
+          String(row.tracking_reference || '').startsWith(CURRENT_FLUTTERWAVE_ACCOUNT_PREFIX)
+        );
 
         if (isMounted.current) {
           setSavedNin(ninData?.nin || null);
+          setAccountGeneratedThisVisit(hasCurrentFlutterwaveAccount);
           setVirtualAccounts(accounts);
           if (accounts.length > 0) {
             setVirtualAccount(accounts[0]);
@@ -239,7 +248,6 @@ export default function AddMoneyScreen() {
       } finally {
         if (isMounted.current) {
           setRefreshing(false);
-          setAccountsLoading(false);
         }
       }
     },
@@ -259,7 +267,6 @@ export default function AddMoneyScreen() {
           if (cachedAccount?.account_number) {
             setVirtualAccount(cachedAccount);
             setVirtualAccounts((current) => (current.length > 0 ? current : [cachedAccount]));
-            setAccountsLoading(false);
           }
         }
 
@@ -315,8 +322,11 @@ export default function AddMoneyScreen() {
   };
 
   const handleCreateVirtualAccount = async () => {
-    if (effectiveNin.length !== 11) {
-      Alert.alert('NIN Required', 'Please enter your 11-digit NIN to create your account number.');
+    if (!/^\d{11}$/.test(effectiveIdentityNumber)) {
+      Alert.alert(
+        `${identityType.toUpperCase()} Required`,
+        `Please enter a valid 11-digit ${identityType.toUpperCase()} to create your account number.`,
+      );
       return;
     }
 
@@ -349,9 +359,8 @@ export default function AddMoneyScreen() {
           email: emailAddress,
           name: fullName,
           phoneNumber,
-          identityType: 'nin',
-          identityNumber: effectiveNin,
-          nin: effectiveNin,
+          identityType,
+          identityNumber: effectiveIdentityNumber,
         },
       });
 
@@ -373,18 +382,24 @@ export default function AddMoneyScreen() {
         };
         setVirtualAccount(accountDetails);
         setVirtualAccounts((current) => {
-          const withoutSame = current.filter((item) => item.account_number !== accountDetails.account_number);
-          return [accountDetails, ...withoutSame];
+          const withoutPreviousFlutterwave = current.filter(
+            (item) => item.bank_code !== FLUTTERWAVE_BANK_CODE,
+          );
+          return [accountDetails, ...withoutPreviousFlutterwave];
         });
         await writeCachedVirtualAccount(userId, accountDetails);
-        setNin('');
-        setSavedNin(effectiveNin);
+        setIdentityNumber('');
+        setAccountGeneratedThisVisit(true);
+        if (identityType === 'nin') {
+          setSavedNin(effectiveIdentityNumber);
+        }
       }
     } catch (err) {
       console.error('Create account number error:', err);
       const message = err instanceof Error ? err.message : 'Failed to create your account number.';
       if (isMounted.current) {
         setError(message);
+        await fetchVirtualAccount(true);
       }
       Alert.alert('Error', message);
     } finally {
@@ -475,55 +490,100 @@ export default function AddMoneyScreen() {
     );
   };
 
-  const renderCreateVirtualAccountSection = () => (
+  const renderCreateVirtualAccountSection = (isReplacement = false) => (
     <View style={styles.createCard}>
-      <ThemedText style={styles.createTitle}>Create Your Account Number</ThemedText>
+      <View style={styles.verificationIcon}>
+        <MaterialIcons name="fingerprint" size={28} color="#FF7F00" />
+      </View>
+      <ThemedText style={styles.createEyebrow}>SECURE ACCOUNT SETUP</ThemedText>
+      <ThemedText style={styles.createTitle}>Verify your identity</ThemedText>
       <ThemedText style={styles.createDescription}>
-        {savedNin
-          ? 'Your NIN is already saved. Create your account number to receive bank transfers into your wallet.'
-          : 'Enter your 11-digit NIN to generate your permanent account number for bank transfers.'}
+        {isReplacement
+          ? 'Choose BVN or NIN to replace your current account number.'
+          : 'Choose BVN or NIN to create your dedicated account for wallet funding.'}
       </ThemedText>
+      {isReplacement ? (
+        <View style={styles.replaceWarning}>
+          <MaterialIcons name="warning-amber" size={20} color="#B54708" />
+          <ThemedText style={styles.replaceWarningText}>
+            NetPay will no longer credit deposits sent to your previous account number.
+          </ThemedText>
+        </View>
+      ) : null}
 
-      {savedNin ? (
+      <View style={styles.identityTypeRow}>
+        {(['nin', 'bvn'] as const).map((type) => {
+          const isSelected = identityType === type;
+          return (
+            <TouchableOpacity
+              key={type}
+              style={[styles.identityTypeButton, isSelected && styles.identityTypeButtonSelected]}
+              onPress={() => {
+                if (identityType !== type) {
+                  setIdentityNumber('');
+                }
+                setIdentityType(type);
+              }}
+              activeOpacity={0.8}>
+              <ThemedText style={[styles.identityTypeText, isSelected && styles.identityTypeTextSelected]}>
+                {type.toUpperCase()}
+              </ThemedText>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {identityType === 'nin' && savedNin ? (
         <View style={styles.savedNinBanner}>
           <MaterialIcons name="verified-user" size={20} color="#2E7D32" />
-          <ThemedText style={styles.savedNinText}>NIN on file: {maskedSavedNin}</ThemedText>
+          <ThemedText style={styles.savedNinText}>
+            NIN on file: {maskedSavedNin}. Leave the field blank to use it.
+          </ThemedText>
         </View>
-      ) : (
-        <View style={styles.inputGroup}>
-          <ThemedText style={styles.inputLabel}>NIN (11 digits)</ThemedText>
-          <View style={styles.inputRow}>
-            <MaterialIcons name="badge" size={20} color="#666" style={styles.inputIcon} />
-            <TextInput
-              style={styles.ninInput}
-              placeholder="Enter 11-digit NIN"
-              placeholderTextColor="#999"
-              value={nin}
-              onChangeText={(value) => setNin(value.replace(/\D/g, '').slice(0, 11))}
-              keyboardType="numeric"
-              maxLength={11}
-            />
-          </View>
-          <ThemedText style={styles.ninHelperText}>Required for account verification</ThemedText>
+      ) : null}
+
+      <View style={styles.inputGroup}>
+        <ThemedText style={styles.inputLabel}>
+          {identityType === 'nin' ? 'National Identification Number' : 'Bank Verification Number'}
+        </ThemedText>
+        <View style={styles.inputRow}>
+          <MaterialIcons name="fingerprint" size={22} color="#667085" style={styles.inputIcon} />
+          <TextInput
+            style={styles.ninInput}
+            placeholder={`Enter your 11-digit ${identityType.toUpperCase()}`}
+            placeholderTextColor="#999"
+            value={identityNumber}
+            onChangeText={(value) => setIdentityNumber(value.replace(/\D/g, '').slice(0, 11))}
+            keyboardType="numeric"
+            maxLength={11}
+          />
         </View>
-      )}
+        <ThemedText style={styles.ninHelperText}>
+          {identityNumber.length}/11 digits ·{' '}
+          {identityType === 'nin' && savedNin ? 'Optional if using saved NIN' : 'Required'}
+        </ThemedText>
+      </View>
 
       <TouchableOpacity
-        style={[styles.createButton, (creating || effectiveNin.length !== 11) && styles.createButtonDisabled]}
+        style={[
+          styles.createButton,
+          (creating || !/^\d{11}$/.test(effectiveIdentityNumber)) && styles.createButtonDisabled,
+        ]}
         onPress={handleCreateVirtualAccount}
-        disabled={creating || effectiveNin.length !== 11}
+        disabled={creating || !/^\d{11}$/.test(effectiveIdentityNumber)}
         activeOpacity={0.85}>
         {creating ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <ThemedText style={styles.createButtonText}>Create Account Number</ThemedText>
+          <ThemedText style={styles.createButtonText}>
+            {isReplacement ? 'Replace account number' : 'Continue'}
+          </ThemedText>
         )}
       </TouchableOpacity>
-
       <View style={styles.ninSecurityNote}>
-        <MaterialIcons name="shield" size={20} color="#2E7D32" style={styles.securityIcon} />
+        <MaterialIcons name="lock-outline" size={20} color="#667085" style={styles.securityIcon} />
         <ThemedText style={styles.ninSecurityText}>
-          Your NIN is encrypted and only used for account verification.
+          Your ID is sent securely to Flutterwave and kept on your account record for identity verification.
         </ThemedText>
       </View>
     </View>
@@ -592,13 +652,17 @@ export default function AddMoneyScreen() {
 
   const renderVirtualAccountScreen = () => (
     <>
-      {accountsLoading && !hasVirtualAccount ? (
-        <View style={styles.autoCheckRow}>
-          <ActivityIndicator size="small" color="#FF7F00" />
-          <ThemedText style={styles.autoCheckText}>Loading your account number…</ThemedText>
-        </View>
-      ) : hasVirtualAccount ? (
+      {hasVirtualAccount && accountGeneratedThisVisit ? (
         <>
+          <View style={styles.accountReadyHeader}>
+            <View style={styles.accountReadyIcon}>
+              <MaterialIcons name="check" size={25} color="#fff" />
+            </View>
+            <ThemedText style={styles.accountReadyTitle}>Account ready</ThemedText>
+            <ThemedText style={styles.accountReadyDescription}>
+              Transfer money from any bank to this account. Your NetPay wallet will be credited automatically.
+            </ThemedText>
+          </View>
           {accountsToShow.map((account) => (
             <View key={`${account.bank_code}-${account.account_number}`}>
               {renderVirtualAccountCard(account)}
@@ -610,8 +674,7 @@ export default function AddMoneyScreen() {
               <ThemedText style={styles.infoIcon}>i</ThemedText>
             </View>
             <ThemedText style={styles.infoText}>
-              Transfer funds from any bank app or visit the bank to fund this account. Your balance
-              updates automatically as soon as the transfer is confirmed.
+              Use your bank app to transfer to the account above. Your wallet is credited automatically once the transfer is confirmed.
             </ThemedText>
           </View>
 
@@ -635,7 +698,7 @@ export default function AddMoneyScreen() {
           </TouchableOpacity>
         </>
       ) : (
-        renderCreateVirtualAccountSection()
+        renderCreateVirtualAccountSection(hasVirtualAccount)
       )}
 
       {renderHowItWorks()}
@@ -649,7 +712,7 @@ export default function AddMoneyScreen() {
           <MaterialIcons name="arrow-back" size={24} color="#1A2B4A" />
         </TouchableOpacity>
         <ThemedText style={styles.headerTitle}>
-          {hasVirtualAccount ? 'Virtual Account' : 'Fund Wallet'}
+          Fund Wallet
         </ThemedText>
         <TouchableOpacity
           onPress={() => router.push('/contact-us')}
@@ -672,14 +735,6 @@ export default function AddMoneyScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF7F00" colors={['#FF7F00']} />
           }>
-          <ThemedText style={styles.pageSubtitle} lightColor="#667085">
-            {hasVirtualAccount
-              ? 'Use this account to fund your wallet'
-              : accountsLoading
-                ? 'Loading your account number'
-                : 'Set up your virtual account to fund your wallet'}
-          </ThemedText>
-
           {error ? (
             <View style={styles.errorBanner}>
               <MaterialIcons name="error-outline" size={20} color="#d32f2f" style={styles.errorIcon} />
@@ -735,10 +790,34 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     flexGrow: 1,
   },
-  pageSubtitle: {
+  accountReadyHeader: {
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 18,
+  },
+  accountReadyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#22A957',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  accountReadyTitle: {
+    fontSize: 21,
+    lineHeight: 27,
+    fontWeight: '800',
+    color: '#101828',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  accountReadyDescription: {
+    maxWidth: 340,
     fontSize: 14,
+    lineHeight: 20,
     color: '#667085',
-    marginBottom: 18,
     textAlign: 'center',
   },
   vaHeroCard: {
@@ -970,23 +1049,51 @@ const styles = StyleSheet.create({
   },
   createCard: {
     backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 20,
+    borderRadius: 20,
+    padding: 22,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: '#EAECF0',
+    shadowColor: '#101828',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+    alignItems: 'stretch',
+  },
+  verificationIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 16,
+    backgroundColor: '#FFF1E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  createEyebrow: {
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 1,
+    fontWeight: '800',
+    color: '#FF7F00',
+    textAlign: 'center',
+    marginBottom: 5,
   },
   createTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#1A2B4A',
-    marginBottom: 8,
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+    color: '#101828',
+    marginBottom: 6,
+    textAlign: 'center',
   },
   createDescription: {
     fontSize: 14,
-    color: '#666',
-    marginBottom: 16,
+    color: '#667085',
+    marginBottom: 22,
     lineHeight: 20,
+    textAlign: 'center',
   },
   savedNinBanner: {
     flexDirection: 'row',
@@ -1004,47 +1111,91 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#2E7D32',
   },
+  identityTypeRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+  },
+  identityTypeButton: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D0D5DD',
+    backgroundColor: '#fff',
+  },
+  identityTypeButtonSelected: {
+    borderColor: '#FF7F00',
+    backgroundColor: '#FFF3E8',
+  },
+  identityTypeText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#667085',
+  },
+  identityTypeTextSelected: {
+    color: '#F45B00',
+  },
   inputGroup: {
     marginBottom: 16,
   },
   inputLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#333',
-    marginBottom: 8,
+    color: '#101828',
+    marginBottom: 9,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 8,
-    paddingHorizontal: 12,
+    backgroundColor: '#fff',
+    borderRadius: 13,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
-    minHeight: 50,
+    borderColor: '#D0D5DD',
+    minHeight: 56,
   },
   inputIcon: {
-    marginRight: 8,
+    marginRight: 12,
   },
   ninInput: {
     flex: 1,
     fontSize: 16,
-    color: '#333',
+    fontWeight: '600',
+    color: '#101828',
     paddingVertical: 12,
   },
   ninHelperText: {
-    marginTop: 6,
+    marginTop: 8,
     fontSize: 12,
-    color: '#777',
+    color: '#667085',
   },
   createButton: {
-    backgroundColor: '#FF7F00',
-    borderRadius: 12,
-    paddingVertical: 16,
+    backgroundColor: '#F45B00',
+    borderRadius: 14,
+    minHeight: 54,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   createButtonDisabled: {
     opacity: 0.6,
+  },
+  replaceWarning: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFAEB',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 16,
+  },
+  replaceWarningText: {
+    flex: 1,
+    color: '#93370D',
+    fontSize: 13,
+    lineHeight: 18,
   },
   createButtonText: {
     fontSize: 15,
@@ -1054,18 +1205,20 @@ const styles = StyleSheet.create({
   ninSecurityNote: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F5E9',
-    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
     padding: 12,
     marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#EAECF0',
   },
   securityIcon: {
-    marginRight: 8,
+    marginRight: 10,
   },
   ninSecurityText: {
     flex: 1,
     fontSize: 13,
-    color: '#2E7D32',
+    color: '#475467',
     lineHeight: 18,
   },
   errorBanner: {

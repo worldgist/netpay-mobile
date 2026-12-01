@@ -228,14 +228,22 @@ export default function ChatgptOauthConsentScreen() {
           </View>
 
           <View style={styles.card}>
-            <ThemedText style={styles.cardTitle}>ChatGPT is requesting</ThemedText>
-            <ThemedText style={styles.bullet}>• View your profile, wallet balance, and funding details</ThemedText>
-            <ThemedText style={styles.bullet}>• View recent transactions</ThemedText>
-            <ThemedText style={styles.bullet}>• Prepare airtime, data, bills, education, and transfers</ThemedText>
-            <ThemedText style={styles.bullet}>• Complete payments only after you confirm in ChatGPT</ThemedText>
-            <ThemedText style={styles.note}>
-              Scope: {params.scope || 'netpay'} · Money never moves on this screen alone.
-            </ThemedText>
+            <ThemedText style={styles.cardTitle}>What ChatGPT can do</ThemedText>
+            <ThemedText style={styles.bullet}>• View your profile, wallet balance, and funding account</ThemedText>
+            <ThemedText style={styles.bullet}>• View transactions and receipts</ThemedText>
+            <ThemedText style={styles.bullet}>• Prepare airtime and data</ThemedText>
+            <ThemedText style={styles.bullet}>• Prepare electricity, cable TV, and education PINs</ThemedText>
+            <ThemedText style={styles.bullet}>• Prepare a transfer to another NetPay user</ThemedText>
+            <ThemedText style={styles.note}>Scope: {params.scope || 'netpay'}</ThemedText>
+          </View>
+
+          <View style={styles.card}>
+            <ThemedText style={styles.cardTitle}>Safety</ThemedText>
+            <ThemedText style={styles.bullet}>• This screen does not move money</ThemedText>
+            <ThemedText style={styles.bullet}>• A payment runs only after you confirm it</ThemedText>
+            <ThemedText style={styles.bullet}>• Your PIN is entered in the NetPay window and hashed before it is sent</ThemedText>
+            <ThemedText style={styles.bullet}>• ChatGPT never receives your PIN, password, or OTP</ThemedText>
+            <ThemedText style={styles.bullet}>• Betting and flights stay in the NetPay app</ThemedText>
           </View>
 
           {error ? <ThemedText style={styles.error}>{error}</ThemedText> : null}
@@ -289,10 +297,12 @@ const styles = StyleSheet.create({
   },
   panel: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 480,
     alignSelf: 'center',
     backgroundColor: BRAND.white,
-    borderRadius: 20,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    borderColor: '#FFD7B0',
     paddingHorizontal: 28,
     paddingTop: 36,
     paddingBottom: 28,
@@ -319,11 +329,11 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   card: {
-    backgroundColor: BRAND.orangeSoft,
-    borderRadius: 14,
+    backgroundColor: '#FFF6EE',
+    borderRadius: 24,
     padding: 16,
-    borderWidth: 1,
-    borderColor: BRAND.orangeBorder,
+    borderWidth: 1.5,
+    borderColor: '#FF7F00',
     marginTop: 20,
     marginBottom: 16,
   },
@@ -333,14 +343,14 @@ const styles = StyleSheet.create({
   error: { color: BRAND.error, marginBottom: 12, textAlign: 'center' },
   primaryBtn: {
     backgroundColor: BRAND.orange,
-    borderRadius: 12,
+    borderRadius: 32,
     paddingVertical: 15,
     alignItems: 'center',
     marginBottom: 10,
   },
   primaryText: { color: BRAND.white, fontWeight: '700', fontSize: 16 },
   secondaryBtn: {
-    borderRadius: 12,
+    borderRadius: 32,
     paddingVertical: 14,
     alignItems: 'center',
     borderWidth: 1.5,

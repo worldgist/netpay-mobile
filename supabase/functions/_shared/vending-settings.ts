@@ -15,7 +15,7 @@ export const DEFAULT_VENDING_PROVIDERS: Record<VendingSettingKey, string> = {
   data_provider: "smeplug",
   cable_provider: "mobilenig",
   electricity_provider: "vtpass",
-  betting_provider: "ebills",
+  betting_provider: "pairgate",
 };
 
 export function extractProviderValue(rawValue: unknown): string | undefined {
@@ -52,6 +52,10 @@ export function normalizeVendingProvider(raw: unknown): string {
   return normalized;
 }
 
+export function fetchBettingVendingProvider(): "pairgate" {
+  return "pairgate";
+}
+
 const RETIRED_BILL_VENDORS = new Set(["ebills", "flutterwave"]);
 
 export function resolveVendingProvider(
@@ -62,9 +66,10 @@ export function resolveVendingProvider(
   // Client-supplied overrides are intentionally ignored to prevent vendor steering.
   const fromSetting = normalizeVendingProvider(extractProviderValue(rawValue));
   const fallback = DEFAULT_VENDING_PROVIDERS[settingKey];
+  if (settingKey === "betting_provider") return "pairgate";
   if (!fromSetting) return fallback;
   if (fromSetting === "plustive" && settingKey !== "airtime_provider" && settingKey !== "data_provider") {
-    return settingKey === "betting_provider" ? fallback : "mobilenig";
+    return "mobilenig";
   }
   if (settingKey !== "betting_provider" && RETIRED_BILL_VENDORS.has(fromSetting)) {
     return fallback;

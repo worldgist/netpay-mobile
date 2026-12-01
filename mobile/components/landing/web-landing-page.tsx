@@ -100,6 +100,9 @@ export function WebLandingPage() {
   const sectionY = useRef<Record<string, number>>({});
   const { width } = useWindowDimensions();
   const isWide = width >= 960;
+  const isCompactHeader = width < 400;
+  const headerPadding = isCompactHeader ? 12 : 20;
+  const headerContentWidth = Math.min(Math.max(width - headerPadding * 2, 0), 1180);
   const contentWidth = Math.min(width, 1180);
 
   // Prefer PIN for returning devices; never jump logged-in visitors into the dashboard from CTAs.
@@ -136,8 +139,13 @@ export function WebLandingPage() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <View style={[styles.headerInner, { width: contentWidth }]}>
+      <View style={[styles.header, { paddingHorizontal: headerPadding }]}>
+        <View
+          style={[
+            styles.headerInner,
+            { width: headerContentWidth },
+            isCompactHeader && styles.headerInnerCompact,
+          ]}>
           <Pressable style={styles.brandRow} onPress={() => scrollTo('home')}>
             <Image
               source={require('@/assets/images/logo.png')}
@@ -161,10 +169,14 @@ export function WebLandingPage() {
           ) : null}
 
           <View style={styles.headerActions}>
-            <Pressable style={styles.headerSignup} onPress={goSignup}>
+            <Pressable
+              style={[styles.headerSignup, isCompactHeader && styles.headerActionCompact]}
+              onPress={goSignup}>
               <ThemedText style={styles.headerSignupText}>Sign Up</ThemedText>
             </Pressable>
-            <Pressable style={styles.headerLogin} onPress={goLogin}>
+            <Pressable
+              style={[styles.headerLogin, isCompactHeader && styles.headerActionCompact]}
+              onPress={goLogin}>
               <MaterialIcons name="person" size={18} color={BRAND.orange} />
               <ThemedText style={styles.headerLoginText}>Login</ThemedText>
             </Pressable>
@@ -449,6 +461,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 16,
   },
+  headerInnerCompact: {
+    gap: 14,
+  },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -510,6 +525,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 16,
     paddingVertical: 10,
+  },
+  headerActionCompact: {
+    paddingHorizontal: 10,
   },
   headerLoginText: {
     color: BRAND.orange,

@@ -1,4 +1,5 @@
 import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -9,17 +10,20 @@ const BRAND = '#FF7F00';
 export default function ChatgptOAuthErrorScreen() {
   const router = useRouter();
   const { message } = useLocalSearchParams<{ message?: string }>();
+  const detail =
+    typeof message === 'string' && message.trim()
+      ? message.trim().slice(0, 240)
+      : 'Something went wrong while linking ChatGPT. Start again from ChatGPT.';
 
   return (
     <ThemedView style={styles.container}>
       <SeoHead page="home" path="/chatgpt/oauth/error" title="Connection failed" />
       <View style={styles.card}>
-        <ThemedText style={styles.brand}>NetPay</ThemedText>
+        <Image source={require('@/assets/images/logo.png')} style={styles.logo} contentFit="contain" />
         <ThemedText style={styles.title}>Couldn’t connect</ThemedText>
-        <ThemedText style={styles.sub}>
-          {typeof message === 'string' && message
-            ? message
-            : 'Something went wrong while linking ChatGPT. Please try again from ChatGPT.'}
+        <ThemedText style={styles.sub}>{detail}</ThemedText>
+        <ThemedText style={styles.note}>
+          No money was moved. Your PIN and password stay in NetPay.
         </ThemedText>
         <TouchableOpacity style={styles.btn} onPress={() => router.replace('/(tabs)')}>
           <ThemedText style={styles.btnText}>Back to NetPay</ThemedText>
@@ -30,26 +34,29 @@ export default function ChatgptOAuthErrorScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0f1115', justifyContent: 'center', padding: 24 },
+  container: { flex: 1, backgroundColor: '#F8F9FC', justifyContent: 'center', padding: 24 },
   card: {
-    backgroundColor: '#1a1d24',
-    borderRadius: 16,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255,127,0,0.25)',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 28,
+    borderWidth: 1.5,
+    borderColor: '#FFD7B0',
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
+    alignItems: 'center',
   },
-  brand: { color: BRAND, fontSize: 22, fontWeight: '800' },
-  title: { color: '#fff', fontSize: 24, fontWeight: '700', marginTop: 8 },
-  sub: { color: '#9aa3b2', marginTop: 10, lineHeight: 22 },
+  logo: { width: 96, height: 96, marginBottom: 8 },
+  title: { color: '#1A2B4A', fontSize: 24, fontWeight: '700', marginTop: 8, textAlign: 'center' },
+  sub: { color: '#666666', marginTop: 10, lineHeight: 22, textAlign: 'center' },
+  note: { color: '#C2410C', marginTop: 12, lineHeight: 20, textAlign: 'center', fontSize: 13 },
   btn: {
     marginTop: 20,
     backgroundColor: BRAND,
-    borderRadius: 12,
-    paddingVertical: 14,
+    borderRadius: 32,
+    paddingVertical: 15,
     alignItems: 'center',
+    alignSelf: 'stretch',
   },
-  btnText: { color: '#111', fontWeight: '700' },
+  btnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
 });

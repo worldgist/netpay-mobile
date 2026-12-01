@@ -25,19 +25,21 @@ import {
 } from '@/utils/purchase-flow';
 import Constants from 'expo-constants';
 
-type BettingProvider = {
-  id: string;
-  name: string;
-  logo: any;
-  providerCode: string;
-};
-
 const LOCAL_BETTING_LOGOS: Record<string, any> = {
+  ACCESSBET: require('@/assets/images/accessbet.png'),
   BET9JA: require('@/assets/images/bet9ja.png'),
   NAIRABET: require('@/assets/images/nairabet.png'),
   '1XBET': require('@/assets/images/1xbet.png'),
+  BETGR8: require('@/assets/images/betgr8.png'),
+  MSPORT: require('@/assets/images/msport.png'),
   BETKING: require('@/assets/images/betking.png'),
   BETWAY: require('@/assets/images/betway.png'),
+  SUREBET: require('@/assets/images/surebet.png'),
+  HALLABET: require('@/assets/images/hallabet.png'),
+  GREENLOTTO: require('@/assets/images/greenlotto.png'),
+  MLOTTO: require('@/assets/images/mlotto.png'),
+  FRAPAPA: require('@/assets/images/frapapa.png'),
+  BETBABA: require('@/assets/images/betbaba.png'),
   MERRYBET: require('@/assets/images/merrybet.png'),
   BANGBET: require('@/assets/images/bangbet.png.jpeg'),
   BETLAND: require('@/assets/images/betland.png.jpeg'),
@@ -46,61 +48,42 @@ const LOCAL_BETTING_LOGOS: Record<string, any> = {
   LIVESCOREBET: require('@/assets/images/livescorebet.png.jpeg'),
   NAIJABET: require('@/assets/images/naijabet.png.jpeg'),
   SUPABET: require('@/assets/images/supabet.png.jpeg'),
+  SPORTYBET: require('@/assets/images/sportybet.png'),
 };
 
-const ALL_BETTING_PROVIDER_DEFS: Omit<BettingProvider, 'logo'>[] = [
-  { id: 'bet9ja', name: 'Bet9ja', providerCode: 'BET9JA' },
-  { id: 'nairabet', name: 'Nairabet', providerCode: 'NAIRABET' },
-  { id: '1xbet', name: '1xBet', providerCode: '1XBET' },
-  { id: 'betking', name: 'BetKing', providerCode: 'BETKING' },
-  { id: 'betway', name: 'Betway', providerCode: 'BETWAY' },
-  { id: 'merrybet', name: 'MerryBet', providerCode: 'MERRYBET' },
-  { id: 'bangbet', name: 'BangBet', providerCode: 'BANGBET' },
-  { id: 'betland', name: 'BetLand', providerCode: 'BETLAND' },
-  { id: 'betlion', name: 'BetLion', providerCode: 'BETLION' },
-  { id: 'cloudbet', name: 'CloudBet', providerCode: 'CLOUDBET' },
-  { id: 'livescorebet', name: 'LiveScoreBet', providerCode: 'LIVESCOREBET' },
-  { id: 'naijabet', name: 'NaijaBet', providerCode: 'NAIJABET' },
-  { id: 'supabet', name: 'SupaBet', providerCode: 'SUPABET' },
-];
+const normalizeBettingLogoCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-const ALL_BETTING_PROVIDERS: BettingProvider[] = ALL_BETTING_PROVIDER_DEFS.map((provider) => ({
-  ...provider,
-  logo: LOCAL_BETTING_LOGOS[provider.providerCode],
-}));
-
-// eBills supported betting providers (from eBills API documentation)
-const EBILLS_SUPPORTED_PROVIDERS = [
-  '1XBET',
-  'BANGBET',
-  'BET9JA',
-  'BETKING',
-  'BETLAND',
-  'BETLION',
-  'BETWAY',
-  'CLOUDBET',
-  'LIVESCOREBET',
-  'MERRYBET',
-  'NAIJABET',
-  'NAIRABET',
-  'SUPABET',
-];
+const getBettingLogo = (slug: string, name: string) => {
+  const logoCode = [slug, name]
+    .map(normalizeBettingLogoCode)
+    .find((code) => LOCAL_BETTING_LOGOS[code]);
+  return logoCode ? LOCAL_BETTING_LOGOS[logoCode] : undefined;
+};
 
 export default function BettingScreen() {
   const { getLogoSource } = useServiceLogos();
+  const [pairgateProviders, setPairgateProviders] = useState<{ id: string; name: string; slug: string }[]>([]);
   const BETTING_PROVIDERS = useMemo(
-    () =>
-      ALL_BETTING_PROVIDER_DEFS
-        .filter((provider) => EBILLS_SUPPORTED_PROVIDERS.includes(provider.providerCode))
-        .map((provider) => ({
+    () => pairgateProviders
+      .map((provider) => ({
+          id: provider.slug,
+          name: provider.name,
+          providerCode: provider.slug,
+        }))
+      .map((provider) => {
+        const logoCode = normalizeBettingLogoCode(provider.providerCode);
+        const fallbackLogo = LOCAL_BETTING_LOGOS[logoCode] ||
+          getBettingLogo(provider.providerCode, provider.name);
+        return {
           ...provider,
           logo: getLogoSource(
             'betting',
-            provider.providerCode,
-            LOCAL_BETTING_LOGOS[provider.providerCode],
+            logoCode,
+            fallbackLogo,
           ),
-        })),
-    [getLogoSource],
+        };
+      }),
+    [getLogoSource, pairgateProviders],
   );
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -122,6 +105,48 @@ export default function BettingScreen() {
     message?: string;
   }>({ visible: false, variant: 'pending' });
   const isMounted = useRef(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadPairgateProviders = async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke('fetch-pairgate-betting-providers');
+        if (error) throw new Error(error.message || 'Unable to load betting providers');
+        if (!data?.success || !Array.isArray(data.data)) {
+          throw new Error(data?.error || 'PairGate returned an invalid provider list');
+        }
+        if (data.vending_provider !== 'pairgate') {
+          throw new Error('Betting vending provider configuration is invalid.');
+        }
+        const providers = data.data.filter(
+          (provider: unknown): provider is { id: string; name: string; slug: string } =>
+            !!provider &&
+            typeof provider === 'object' &&
+            typeof (provider as { id?: unknown }).id === 'string' &&
+            typeof (provider as { name?: unknown }).name === 'string' &&
+            typeof (provider as { slug?: unknown }).slug === 'string',
+        );
+        if (providers.length === 0) {
+          throw new Error('PairGate has no betting providers available.');
+        }
+        if (active) {
+          setPairgateProviders(providers);
+        }
+      } catch (error) {
+        console.error('Unable to load betting providers:', error);
+        if (active) {
+          Alert.alert(
+            'Betting Providers Unavailable',
+            'Betting providers could not be loaded. Please try again later.',
+          );
+        }
+      }
+    };
+    void loadPairgateProviders();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showPurchaseOutcome = (
     variant: PurchaseOutcomeSheetVariant,
@@ -155,8 +180,8 @@ export default function BettingScreen() {
       return;
     }
     const purchaseAmount = parseFloat(amount);
-    if (isNaN(purchaseAmount) || purchaseAmount <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
+    if (!Number.isFinite(purchaseAmount) || purchaseAmount < 100 || purchaseAmount > 100000) {
+      Alert.alert('Invalid amount', 'Betting top-ups must be between ₦100 and ₦100,000.');
       return;
     }
 
@@ -169,7 +194,7 @@ export default function BettingScreen() {
       return;
     }
     
-    // Verify customer via eBills
+    // Verify customer through the selected betting provider.
     try {
         setVerifyingCustomer(true);
         const provider = BETTING_PROVIDERS.find((p) => p.id === selectedProvider);
@@ -236,14 +261,9 @@ export default function BettingScreen() {
               lowerMessage.includes('invalid field') ||
               lowerMessage.includes('invalid service_id') ||
               lowerMessage.includes('valid service_id')) {
-            // SportyBet is not supported by eBills
-            if (bettingProvider.toUpperCase() === 'SPORTYBET') {
-              errorMessage = 'SportyBet is currently not available. Please try another betting provider or contact support for alternative options.';
-            } else {
-              errorMessage = `${bettingProvider} is not available at the moment. Please try another provider or contact support.`;
-            }
+            errorMessage = `${bettingProvider} is not available through PairGate. Please try another betting provider or contact support.`;
             // Log as warning for invalid service ID
-            console.warn('Invalid service ID (provider not supported on eBills):', {
+            console.warn('Invalid PairGate betting provider:', {
               betting_provider: bettingProvider,
               service_id: data?.details?.service_id,
               errorType,
@@ -334,10 +354,12 @@ export default function BettingScreen() {
     if (!selectedProvider) return;
 
     const purchaseAmount = parseFloat(amount);
-    if (!Number.isFinite(purchaseAmount) || purchaseAmount <= 0) {
-      Alert.alert('Betting Purchase', 'Amount is required.');
+    if (!Number.isFinite(purchaseAmount) || purchaseAmount < 100 || purchaseAmount > 100000) {
+      Alert.alert('Invalid amount', 'Betting top-ups must be between ₦100 and ₦100,000.');
       return;
     }
+    const CHARGE_FEE_RATE = 0.1;
+    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
 
     const sanitizedAccountId = accountId.trim();
     const provider = BETTING_PROVIDERS.find((p) => p.id === selectedProvider);
@@ -374,6 +396,7 @@ export default function BettingScreen() {
           body: {
             customer_id: sanitizedAccountId,
             betting_provider: providerCode,
+            recipient_name: customerName,
             amount: Number(purchaseAmount),
             request_id: requestId,
           },
@@ -407,6 +430,8 @@ export default function BettingScreen() {
             void refreshBalance();
             router.push(buildRouteHref('/payment-success', {
               amount: purchaseAmount.toString(),
+              fee: chargeFee.toString(),
+              totalDebited: (purchaseAmount + chargeFee).toString(),
               network: providerName,
               recipient: sanitizedAccountId,
               reference: invokeOutcome.reference || data?.reference || data?.data?.reference || '',
@@ -455,6 +480,7 @@ export default function BettingScreen() {
           body: JSON.stringify({
             customer_id: sanitizedAccountId,
             betting_provider: providerCode,
+            recipient_name: customerName,
             amount: Number(purchaseAmount),
             request_id: requestId,
           }),
@@ -541,12 +567,16 @@ export default function BettingScreen() {
       const purchaseData = responseData.data || responseData;
       const reference = purchaseData.reference || purchaseData.request_id || `BET-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
       const purchaseCustomerName = purchaseData.customer_name || customerName || '';
-      const amountCharged = parseFloat(purchaseData.amount_charged || purchaseData.amount || purchaseAmount.toString());
+      const bettingFee = Number(purchaseData.charge_fee ?? chargeFee) || 0;
+      const totalDebited = Number(purchaseData.amount_charged ?? purchaseData.total_amount) ||
+        purchaseAmount + bettingFee;
 
       console.log('Purchase successful, navigating to success screen:', {
         reference,
         customerName: purchaseCustomerName,
-        amountCharged,
+        purchaseAmount,
+        bettingFee,
+        totalDebited,
       });
 
       await refreshBalance();
@@ -555,7 +585,9 @@ export default function BettingScreen() {
       setPurchasing(false);
 
       router.push(buildRouteHref('/payment-success', {
-        amount: amountCharged.toString(),
+        amount: purchaseAmount.toString(),
+        fee: bettingFee.toString(),
+        totalDebited: totalDebited.toString(),
         network: providerName,
         recipient: sanitizedAccountId,
         reference: reference,
@@ -601,7 +633,6 @@ export default function BettingScreen() {
       // Check for API/provider errors
       const isApiError = errorMessage.toLowerCase().includes('api error') ||
                         errorMessage.toLowerCase().includes('provider error') ||
-                        errorMessage.toLowerCase().includes('ebills') ||
                         errorMessage.toLowerCase().includes('insufficient funds') && errorMessage.toLowerCase().includes('provider') ||
                         errorMessage.toLowerCase().includes('service unavailable') ||
                         errorMessage.toLowerCase().includes('service error') ||
@@ -615,7 +646,6 @@ export default function BettingScreen() {
       const isProviderInsufficientFunds = errorMessage.toLowerCase().includes('insufficient funds') &&
                                          (errorMessage.toLowerCase().includes('provider') ||
                                           errorMessage.toLowerCase().includes('api') ||
-                                          errorMessage.toLowerCase().includes('ebills') ||
                                           errorDetails?.source === 'provider');
       
       // In production, show Network Unavailable modal for API/provider errors
@@ -657,7 +687,7 @@ export default function BettingScreen() {
       // Ensure purchasing state is reset even if there's an unexpected error
       setPurchasing(false);
     }
-  }, [amount, accountId, customerName, isProduction, selectedProvider, router, refreshBalance]);
+  }, [amount, accountId, customerName, isProduction, selectedProvider, router, refreshBalance, BETTING_PROVIDERS]);
 
   return (
     <ThemedView style={styles.container}>
@@ -730,7 +760,7 @@ export default function BettingScreen() {
               />
             </View>
             <ThemedText style={styles.inputHint}>
-              A 10% service charge will be applied
+              Minimum ₦100, maximum ₦100,000. A 10% service charge applies.
             </ThemedText>
           </View>
         </ScrollView>

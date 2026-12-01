@@ -292,10 +292,8 @@ serve(async (req) => {
 
 
 
-      if (!transactionBelongsToUserVirtualAccount(transaction, virtualAccount, customerEmail)) {
-
+      if (!transactionBelongsToUserVirtualAccount(transaction, virtualAccount)) {
         continue;
-
       }
 
 
@@ -411,4 +409,3 @@ serve(async (req) => {
   }
 
 });
-

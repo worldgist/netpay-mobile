@@ -1,7 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { Alert } from 'react-native';
+import { Platform } from 'react-native';
 import { supabase } from '@/lib/supabase';
+import { showAlert } from '@/utils/show-alert';
 
 type StatementRequestBody = {
   start: string;
@@ -68,6 +69,33 @@ function parseStatementErrorBody(status: number, responseText: string): string {
 
 const STATEMENT_REQUEST_TIMEOUT_MS = 90_000;
 
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(index, index + chunkSize)));
+  }
+
+  return btoa(chunks.join(''));
+}
+
+function downloadPdfInBrowser(blob: Blob): void {
+  if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    throw new Error('Your browser does not support downloading PDF files.');
+  }
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `NetPay-Statement-${Date.now()}.pdf`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 async function postStatementRequest(body: StatementRequestBody) {
   const headers = await buildStatementHeaders();
   const functionUrl = getStatementFunctionUrl();
@@ -116,10 +144,18 @@ export async function downloadStatementPDF(
       throw new Error(parseStatementErrorBody(response.status, responseText));
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    const uint8Array = new Uint8Array(arrayBuffer);
+    if (Platform.OS === 'web') {
+      const pdfBlob = await response.blob();
+      if (!pdfBlob.size || !pdfBlob.type.includes('pdf')) {
+        throw new Error('The statement service returned an invalid PDF. Please try again.');
+      }
+      downloadPdfInBrowser(pdfBlob);
+      return;
+    }
+
+    const uint8Array = new Uint8Array(await response.arrayBuffer());
     const fileUri = `${FileSystem.cacheDirectory}statement-${userId}-${Date.now()}.pdf`;
-    const base64 = btoa(String.fromCharCode(...uint8Array));
+    const base64 = bytesToBase64(uint8Array);
 
     await FileSystem.writeAsStringAsync(fileUri, base64, {
       encoding: FileSystem.EncodingType.Base64,
@@ -131,7 +167,7 @@ export async function downloadStatementPDF(
         dialogTitle: 'Share Statement',
       });
     } else {
-      Alert.alert('Success', 'Statement downloaded successfully');
+      showAlert('Success', 'Statement downloaded successfully');
     }
   } catch (err) {
     console.error('Download error:', err);

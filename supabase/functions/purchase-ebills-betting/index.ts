@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { getEBillsToken, verifyEBillsBettingCustomer, purchaseEBillsBetting, getEBillsBettingServiceId } from "../_shared/ebills-api.ts";
+import { PairgateApiError, purchasePairgateBetting } from "../_shared/pairgate-api.ts";
+import { fetchBettingVendingProvider } from "../_shared/vending-settings.ts";
 import { debitUserWallet, creditUserWallet, getUserLedgerBalance } from "../_shared/wallet.ts";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
@@ -53,7 +54,7 @@ serve(async (req) => {
         parsedBody = JSON.parse(bodyText);
       }
     } catch (error) {
-      console.error('purchase-ebills-betting: unable to parse request body:', error);
+      console.error('PairGate betting purchase: unable to parse request body:', error);
       return new Response(
         JSON.stringify({ success: false, error: 'Invalid request body' }),
         { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
@@ -62,6 +63,7 @@ serve(async (req) => {
 
     const customer_id = parsedBody.customer_id as string;
     const betting_provider = parsedBody.betting_provider as string;
+    const vendingProvider = fetchBettingVendingProvider();
     const amount = parsedBody.amount as number;
     const request_id = parsedBody.request_id as string | undefined;
 
@@ -127,11 +129,22 @@ serve(async (req) => {
       );
     }
 
-    // Get eBills service ID
-    const serviceId = getEBillsBettingServiceId(betting_provider);
+    const serviceId = betting_provider.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(serviceId)) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid PairGate betting provider." }),
+        { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+      );
+    }
     
     // Generate unique request ID if not provided
     const requestId = request_id || `req_${Date.now()}_${user.id.substring(0, 8)}_${Math.random().toString(36).substring(7)}`;
+    if (requestId.length < 8 || requestId.length > 100) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid request reference for PairGate." }),
+        { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+      );
+    }
 
     // Check for duplicate request_id only for recent transactions (within last 2 minutes)
     if (request_id) {
@@ -163,7 +176,7 @@ serve(async (req) => {
           performedBy: user.id,
         });
       } catch (refundError) {
-        console.error('CRITICAL: eBills betting refund failed; manual reconciliation required.', {
+        console.error(`CRITICAL: ${vendingProvider} betting refund failed; manual reconciliation required.`, {
           refundError,
           userId: user.id,
           requestId,
@@ -181,6 +194,7 @@ serve(async (req) => {
       amount?: number;
       purchaseAmountValue?: number;
       chargeFeeValue?: number;
+      metadata?: Record<string, unknown>;
     }) => {
       await supabase.from('betting_transactions').insert({
         user_id: user.id,
@@ -193,27 +207,28 @@ serve(async (req) => {
         balance_after: params.balanceAfterValue,
         status: params.status,
         reference: params.reference,
-        vending_provider: 'ebills',
+        vending_provider: vendingProvider,
         performed_by: user.id,
+        ...(params.metadata ? { metadata: params.metadata } : {}),
       });
     };
 
     // For demo users or demo accounts, return mock successful response
     if (isDemoUser || isDemoAccount) {
-      const reference = purchaseReference(req, parsedBody, requestId || `BET-EBILLS-${Date.now()}-${user.id.substring(0, 8)}`);
+      const reference = purchaseReference(req, parsedBody, requestId || `BET-PAIRGATE-${Date.now()}-${user.id.substring(0, 8)}`);
 
       const debitResult = await debitUserWallet({
         supabase,
         userId: user.id,
         amount: totalAmount,
         transactionType: 'betting_purchase',
-        description: `Betting purchase (eBills) - ${betting_provider}`,
+        description: `Betting purchase (${vendingProvider}) - ${betting_provider}`,
         reference,
         performedBy: user.id,
         balanceBefore,
         notification: {
           title: 'Betting purchase successful (Demo)',
-          message: `₦${purchaseAmount} betting credits purchased via eBills. Reference: ${reference}.`,
+          message: `₦${purchaseAmount} betting credits purchased via ${vendingProvider}. Reference: ${reference}.`,
         },
       });
 
@@ -228,7 +243,7 @@ serve(async (req) => {
         supabase,
         user.id,
         'Betting Purchase Successful (Demo)',
-        `₦${purchaseAmount.toFixed(2)} betting credits purchased via eBills. Reference: ${reference}.`,
+        `₦${purchaseAmount.toFixed(2)} betting credits purchased via ${vendingProvider}. Reference: ${reference}.`,
         {
           type: 'betting_purchase',
           reference,
@@ -251,15 +266,15 @@ serve(async (req) => {
             amount: totalAmount,
             purchase_amount: purchaseAmount,
             charge_fee: chargeFee,
-            vending_provider: 'ebills',
+            vending_provider: vendingProvider,
             balance_before: debitResult.balanceBefore,
             balance_after: debitResult.balanceAfter,
             order_id: `DEMO-${Date.now()}`,
             status: 'completed-api',
           },
           message: isDemoUser 
-            ? 'Betting purchase completed successfully via eBills (Demo User)' 
-            : 'Betting purchase completed successfully via eBills (Demo Account)',
+            ? `Betting purchase completed successfully via ${vendingProvider} (Demo User)`
+            : `Betting purchase completed successfully via ${vendingProvider} (Demo Account)`,
         }),
         { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
       );
@@ -272,13 +287,13 @@ serve(async (req) => {
         userId: user.id,
         amount: totalAmount,
         transactionType: 'betting_purchase',
-        description: `Betting purchase (pending eBills) - ${betting_provider}`,
+        description: `Betting purchase (pending ${vendingProvider}) - ${betting_provider}`,
         reference: requestId,
         performedBy: user.id,
         balanceBefore,
       });
     } catch (debitError) {
-      console.error('Debit failed before eBills betting purchase:', debitError);
+      console.error(`Debit failed before ${vendingProvider} betting purchase:`, debitError);
       return new Response(
         JSON.stringify({
           success: false,
@@ -290,171 +305,151 @@ serve(async (req) => {
       );
     }
 
-    console.log('Purchasing betting credits via eBills:', {
-      requestId,
-      customerId: customer_id,
-      serviceId,
-      amount: purchaseAmount,
-      betting_provider,
-    });
-
-    let customerVerification: Awaited<ReturnType<typeof verifyEBillsBettingCustomer>> | null = null;
-    try {
-      const ebillsToken = await getEBillsToken();
+      const reference = purchaseReference(req, parsedBody, requestId);
       try {
-        customerVerification = await verifyEBillsBettingCustomer(
-          ebillsToken,
-          customer_id,
+        const result = await purchasePairgateBetting(
           serviceId,
-        );
-        console.log('Customer verified:', customerVerification.data.customer_name);
-      } catch (verifyError) {
-        console.warn('Customer verification failed (proceeding anyway):', verifyError);
-      }
-
-      let purchaseResult: Awaited<ReturnType<typeof purchaseEBillsBetting>>;
-      try {
-        purchaseResult = await purchaseEBillsBetting(
-          ebillsToken,
-          requestId,
           customer_id,
-          serviceId,
           purchaseAmount,
+          typeof parsedBody.recipient_name === "string" ? parsedBody.recipient_name : "",
+          reference,
         );
-      } catch (vendorError) {
-        console.error('eBills betting vendor call failed after debit:', vendorError);
-        await refundWallet(
-          vendorError instanceof Error ? vendorError.message : 'provider request failed',
-          'VENDOR-FAIL',
-        );
-        await recordBettingTransaction({
-          reference: requestId,
-          status: 'failed',
-          balanceBeforeValue: debitResult.balanceBefore,
-          balanceAfterValue: debitResult.balanceBefore,
-        });
 
-        throw vendorError;
-      }
+        if (!result.status) {
+          await refundWallet(result.message || "PairGate rejected the purchase", "PAIRGATE-REF");
+          await recordBettingTransaction({
+            reference,
+            status: "failed",
+            balanceBeforeValue: debitResult.balanceBefore,
+            balanceAfterValue: debitResult.balanceBefore,
+          });
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: result.message || "PairGate could not complete this betting purchase. Your wallet has been refunded.",
+              data: { reference, status: "failed", vending_provider: vendingProvider },
+            }),
+            { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
+          );
+        }
 
-      const reference = purchaseReference(req, parsedBody, purchaseResult.data.request_id || requestId);
-      const orderId = purchaseResult.data.order_id;
+        if (!result.reference_code?.trim()) {
+          throw new Error("PairGate accepted the purchase without returning a transaction reference.");
+        }
 
-      const isProcessing = purchaseResult.data.status === 'processing-api' || purchaseResult.message === 'ORDER PROCESSING';
-      const isCompleted = purchaseResult.data.status === 'completed-api' || purchaseResult.message === 'ORDER COMPLETED';
-      const isRefunded = purchaseResult.data.status === 'refunded' || purchaseResult.message === 'ORDER REFUNDED';
-
-      if (isRefunded || (!isProcessing && !isCompleted)) {
-        await refundWallet(
-          isRefunded ? 'provider refunded order' : 'provider rejected order',
-          'REF',
-        );
-        const failedStatus = isRefunded ? 'refunded' : 'failed';
         await recordBettingTransaction({
           reference,
-          status: failedStatus,
+          status: "completed",
           balanceBeforeValue: debitResult.balanceBefore,
-          balanceAfterValue: debitResult.balanceBefore,
-          amount: isRefunded ? 0 : totalAmount,
-          purchaseAmountValue: isRefunded ? 0 : purchaseAmount,
-          chargeFeeValue: isRefunded ? 0 : chargeFee,
+          balanceAfterValue: debitResult.balanceAfter,
+          metadata: { provider_reference: result.reference_code },
         });
+
+        runAfterResponse(sendPushNotification(
+          supabase,
+          user.id,
+          "Betting Purchase Successful",
+          result.message || `Your ${betting_provider} wallet has been funded. Reference: ${reference}.`,
+          {
+            type: "betting_purchase",
+            reference,
+            provider_reference: result.reference_code,
+            amount: totalAmount,
+            purchase_amount: purchaseAmount,
+            charge_fee: chargeFee,
+            betting_provider,
+            account_number: customer_id,
+            customer_name: typeof parsedBody.recipient_name === "string" ? parsedBody.recipient_name : undefined,
+            status: "completed",
+            vending_provider: vendingProvider,
+          },
+        ));
 
         return new Response(
           JSON.stringify({
-            success: false,
-            error: isRefunded
-              ? 'Betting purchase was refunded by the provider. Your wallet has been credited back.'
-              : 'Betting purchase failed at the provider. Your wallet has been credited back.',
+            success: true,
+            status: "completed",
             data: {
-              order_id: orderId,
               reference,
-              status: failedStatus,
+              provider_reference: result.reference_code,
+              betting_provider,
+              account_number: customer_id,
+              customer_name: typeof parsedBody.recipient_name === "string" ? parsedBody.recipient_name : "",
+              amount: purchaseAmount,
+              purchase_amount: purchaseAmount,
+              charge_fee: chargeFee,
+              amount_charged: totalAmount,
+              total_amount: totalAmount,
               balance_before: debitResult.balanceBefore,
-              balance_after: debitResult.balanceBefore,
+              balance_after: debitResult.balanceAfter,
+              status: "completed",
+              transaction_status: "completed",
+              vending_provider: vendingProvider,
             },
+            message: result.message || "Betting wallet funding submitted to PairGate.",
           }),
-          { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
+          { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
+        );
+      } catch (pairgateError) {
+        console.error("PairGate betting purchase call failed:", pairgateError);
+        const isDefinitiveFailure = pairgateError instanceof PairgateApiError &&
+          pairgateError.httpStatus !== undefined &&
+          pairgateError.httpStatus < 500;
+
+        if (isDefinitiveFailure) {
+          await refundWallet(
+            pairgateError.message,
+            "PAIRGATE-FAIL",
+          );
+          await recordBettingTransaction({
+            reference,
+            status: "failed",
+            balanceBeforeValue: debitResult.balanceBefore,
+            balanceAfterValue: debitResult.balanceBefore,
+          });
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: pairgateError.message,
+              data: { reference, status: "failed", vending_provider: vendingProvider },
+            }),
+            { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
+          );
+        }
+
+        await recordBettingTransaction({
+          reference,
+          status: "processing",
+          balanceBeforeValue: debitResult.balanceBefore,
+          balanceAfterValue: debitResult.balanceAfter,
+        });
+        return new Response(
+          JSON.stringify({
+            success: true,
+            pending: true,
+            status: "requires_review",
+            data: {
+              reference,
+              betting_provider,
+              account_number: customer_id,
+              amount: purchaseAmount,
+              purchase_amount: purchaseAmount,
+              charge_fee: chargeFee,
+              amount_charged: totalAmount,
+              balance_before: debitResult.balanceBefore,
+              balance_after: debitResult.balanceAfter,
+              status: "requires_review",
+              transaction_status: "processing",
+              vending_provider: vendingProvider,
+            },
+            message: "We could not confirm the provider response. Check your transactions before retrying.",
+          }),
+          { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
         );
       }
-
-      const transactionStatus = isCompleted ? 'completed' : 'processing';
-
-      await recordBettingTransaction({
-        reference,
-        status: transactionStatus,
-        balanceBeforeValue: debitResult.balanceBefore,
-        balanceAfterValue: debitResult.balanceAfter,
-      });
-
-      const notificationTitle = isCompleted
-        ? 'Betting Purchase Successful'
-        : 'Betting Purchase Processing';
-      const notificationMessage = isCompleted
-        ? `₦${purchaseAmount.toFixed(2)} betting credits purchased via eBills. Order ID: ${orderId}. Reference: ${reference}.`
-        : `₦${purchaseAmount.toFixed(2)} betting credits purchase is being processed. Reference: ${reference}.`;
-
-      runAfterResponse(sendPushNotification(
-        supabase,
-        user.id,
-        notificationTitle,
-        notificationMessage,
-        {
-          type: 'betting_purchase',
-          reference,
-          order_id: orderId,
-          amount: totalAmount,
-          purchase_amount: purchaseAmount,
-          charge_fee: chargeFee,
-          betting_provider,
-          account_number: customer_id,
-          customer_name: purchaseResult.data.customer_name || customerVerification?.data.customer_name,
-          status: transactionStatus,
-          vending_provider: 'ebills',
-        }
-      ));
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data: {
-            order_id: orderId,
-            reference,
-            betting_provider,
-            account_number: customer_id,
-            customer_name: purchaseResult.data.customer_name || customerVerification?.data.customer_name,
-            customer_username: purchaseResult.data.customer_username,
-            customer_email_address: purchaseResult.data.customer_email_address,
-            customer_phone_number: purchaseResult.data.customer_phone_number,
-            amount: purchaseAmount,
-            purchase_amount: purchaseAmount,
-            charge_fee: chargeFee,
-            amount_charged: totalAmount,
-            total_amount: totalAmount,
-            discount: purchaseResult.data.discount,
-            initial_balance: purchaseResult.data.initial_balance,
-            final_balance: purchaseResult.data.final_balance,
-            api_amount_charged: purchaseResult.data.amount_charged,
-            status: purchaseResult.data.status,
-            transaction_status: transactionStatus,
-            balance_before: debitResult.balanceBefore,
-            balance_after: debitResult.balanceAfter,
-            vending_provider: 'ebills',
-          },
-          message: purchaseResult.message,
-        }),
-        { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-      );
-    } catch (innerError) {
-      if (innerError instanceof Error) {
-        throw innerError;
-      }
-      throw new Error('Betting purchase failed');
-    }
   } catch (error) {
-    console.error('purchase-ebills-betting error:', error);
-    
-    // Handle specific eBills API errors
+    console.error('PairGate betting purchase error:', error);
+
     if (error instanceof Error) {
       const errorMessage = error.message.toLowerCase();
       
@@ -528,5 +523,3 @@ serve(async (req) => {
     );
   }
 });
-
-

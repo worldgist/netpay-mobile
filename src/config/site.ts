@@ -4,9 +4,13 @@ export const NETPAY_SITE_URL = (
 ).replace(/\/$/, "");
 
 /** Customer Expo web app URL. */
-export const NETPAY_EXPO_WEB_URL = (
+const configuredExpoWebUrl = (
   import.meta.env.VITE_EXPO_WEB_URL || "https://netppay.com"
 ).replace(/\/$/, "");
+export const NETPAY_EXPO_WEB_URL = configuredExpoWebUrl.replace(
+  /^https?:\/\/app\.netppay\.com(?=\/|$)/i,
+  "https://netppay.com",
+);
 
 export const NETPAY_APP_SCHEME = "netpay";
 
