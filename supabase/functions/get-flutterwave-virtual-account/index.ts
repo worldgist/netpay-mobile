@@ -45,6 +45,30 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const { email, name, phoneNumber, bvn, nin, identityType, identityNumber } = body;
 
+    const { data: existingAccount, error: existingAccountError } = await supabase
+      .from("virtual_accounts")
+      .select("account_number, bank_name, account_name, bank_code, tracking_reference")
+      .eq("user_id", user.id)
+      .eq("provider", "flutterwave")
+      .eq("bank_code", FLUTTERWAVE_BANK_CODE)
+      .maybeSingle();
+
+    if (existingAccountError) {
+      console.error("Failed to load existing Flutterwave virtual account:", existingAccountError);
+      throw new Error("Could not check your existing account. Please try again.");
+    }
+
+    if (existingAccount && String(existingAccount.account_number || "").replace(/\D/g, "").length >= 10) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: existingAccount,
+          existing: true,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     if (!email || !name || !phoneNumber) {
       throw new Error("Missing required parameters");
     }
@@ -84,18 +108,6 @@ serve(async (req) => {
       ...(resolvedType === "bvn" ? { bvn: identityValue } : { nin: identityValue }),
     };
 
-    const { error: deleteExistingAccountError } = await supabase
-      .from("virtual_accounts")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("provider", "flutterwave")
-      .eq("bank_code", FLUTTERWAVE_BANK_CODE);
-
-    if (deleteExistingAccountError) {
-      console.error("Failed to remove existing Flutterwave virtual account:", deleteExistingAccountError);
-      throw new Error("Could not remove your previous account. Please try again.");
-    }
-
     console.log("Creating Flutterwave virtual account:", { tx_ref: txRef });
 
     const flutterwaveResponse = await flutterwaveFetch(secretKey, "/virtual-account-numbers", {
@@ -116,7 +128,14 @@ serve(async (req) => {
     }
 
     const account = flutterwaveData.data;
-    const accountName = `${firstname} ${lastname}`.trim();
+    const accountNumber = String(account.account_number || "").trim();
+    const providerAccountName = [account.account_name, account.accountName].find(
+      (value: unknown): value is string => typeof value === "string" && Boolean(value.trim()),
+    );
+    const accountName = String(providerAccountName || `${firstname} ${lastname}`).trim();
+    if (accountNumber.replace(/\D/g, "").length < 10 || !accountName) {
+      throw new Error("Flutterwave returned incomplete virtual account details");
+    }
     const bankName = account.bank_name || "Flutterwave";
     const trackingReference = txRef;
 
@@ -126,7 +145,7 @@ serve(async (req) => {
         business_id: FLUTTERWAVE_BUSINESS_ID,
         bank_code: FLUTTERWAVE_BANK_CODE,
         bank_name: bankName,
-        account_number: account.account_number,
+        account_number: accountNumber,
         account_name: accountName,
         tracking_reference: trackingReference,
         nin: resolvedType === "nin" ? identityValue : null,
@@ -163,7 +182,7 @@ serve(async (req) => {
       JSON.stringify({
         success: true,
         data: {
-          account_number: account.account_number,
+          account_number: accountNumber,
           bank_name: bankName,
           account_name: accountName,
           bank_code: FLUTTERWAVE_BANK_CODE,

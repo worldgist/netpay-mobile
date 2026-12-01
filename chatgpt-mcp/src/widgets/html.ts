@@ -265,6 +265,7 @@ function openReceiptHtml(html, fileName) {
 window.__netpayRender = (root, data) => {
   const receipt = data.receipt || data;
   const st = String(receipt.status || data.status || 'PENDING').toUpperCase();
+  const isSuccessful = ['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'COMPLETE', 'PAID'].includes(st);
   const title = receipt.title || data.title || 'Transaction';
   const amountText = receipt.amount_display || receipt.amount_text || receipt.amountText || data.amount_display || data.amount_text ||
     (typeof data.amount === 'number' ? ('₦' + Number(data.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })) : (data.amount || '₦0.00'));
@@ -297,11 +298,53 @@ window.__netpayRender = (root, data) => {
       '</div>' +
     '</div>' +
     '<div class="pdf-actions">' +
+      (isSuccessful ? '<button type="button" class="secondary" id="shareReceiptBtn">Share receipt</button><p id="shareReceiptStatus" class="muted" role="status" aria-live="polite"></p><textarea id="shareReceiptText" rows="8" readonly aria-label="Receipt text to copy" style="display:none;width:100%;margin-top:8px;padding:10px;border:1px solid #E0E0E0;border-radius:12px;font:inherit;color:#1A2B4A;resize:vertical"></textarea>' : '') +
       '<button type="button" id="printPdfBtn">Save / print PDF receipt</button>' +
       '<button type="button" class="secondary" id="downloadHtmlBtn">Download HTML receipt</button>' +
     '</div>';
   const html = data.receipt_html || receipt.receipt_html || '';
   const fileName = data.file_name || receipt.file_name || 'NetPay-Receipt.pdf';
+  const shareBtn = document.getElementById('shareReceiptBtn');
+  const shareStatus = document.getElementById('shareReceiptStatus');
+  const shareTextArea = document.getElementById('shareReceiptText');
+  if (shareBtn) shareBtn.onclick = async () => {
+    const shareText = String(receipt.receipt_text || data.receipt_text || [
+      'NetPay Transaction Receipt',
+      title,
+      amountText,
+      'Status: ' + st,
+      ...fallbackRows.filter((row) => String(row.value || '').trim()).map((row) => row.label + ': ' + row.value),
+    ].join('\\n'));
+    shareBtn.disabled = true;
+    if (shareStatus) shareStatus.textContent = '';
+    try {
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: 'NetPay Transaction Receipt', text: shareText });
+          if (shareStatus) shareStatus.textContent = 'Receipt shared.';
+          return;
+        } catch (error) {
+          if (error && error.name === 'AbortError') return;
+        }
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(shareText);
+          if (shareStatus) shareStatus.textContent = 'Receipt copied. Paste it into the app you want to share with.';
+          return;
+        } catch (_) {}
+      }
+      if (shareTextArea) {
+        shareTextArea.value = shareText;
+        shareTextArea.style.display = 'block';
+        shareTextArea.focus();
+        shareTextArea.select();
+        if (shareStatus) shareStatus.textContent = 'Sharing is unavailable here. Copy the selected receipt text, then paste it into the app you want to share with.';
+      }
+    } finally {
+      shareBtn.disabled = false;
+    }
+  };
   const printBtn = document.getElementById('printPdfBtn');
   if (printBtn) printBtn.onclick = () => {
     if (html) openReceiptHtml(html, fileName);

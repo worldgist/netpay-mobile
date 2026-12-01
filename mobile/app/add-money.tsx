@@ -27,7 +27,6 @@ import { syncFlutterwaveFunding } from '@/utils/sync-flutterwave-funding';
 
 const FLUTTERWAVE_BANK_CODE = 'FLW';
 const FLUTTERWAVE_PROVIDER = 'flutterwave';
-const CURRENT_FLUTTERWAVE_ACCOUNT_PREFIX = 'netpay-v2-';
 const VA_CACHE_PREFIX = '@netpay_flw_va_';
 const FUNDING_SYNC_INTERVAL_MS = 5_000;
 const BALANCE_POLL_INTERVAL_MS = 5_000;
@@ -105,7 +104,7 @@ export default function AddMoneyScreen() {
   const [virtualAccounts, setVirtualAccounts] = useState<VirtualAccount[]>([]);
   const [identityType, setIdentityType] = useState<IdentityType>('nin');
   const [identityNumber, setIdentityNumber] = useState('');
-  const [accountGeneratedThisVisit, setAccountGeneratedThisVisit] = useState(false);
+  const [hasFlutterwaveAccount, setHasFlutterwaveAccount] = useState(false);
   const [savedNin, setSavedNin] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -226,14 +225,14 @@ export default function AddMoneyScreen() {
             bank_code: row.bank_code,
             tracking_reference: row.tracking_reference,
           }));
-        const hasCurrentFlutterwaveAccount = (accountRows || []).some((row) =>
+        const hasSavedFlutterwaveAccount = (accountRows || []).some((row) =>
           String(row.provider || '').toLowerCase() === FLUTTERWAVE_PROVIDER &&
-          String(row.tracking_reference || '').startsWith(CURRENT_FLUTTERWAVE_ACCOUNT_PREFIX)
+          String(row.account_number || '').replace(/\D/g, '').length >= 10
         );
 
         if (isMounted.current) {
           setSavedNin(ninData?.nin || null);
-          setAccountGeneratedThisVisit(hasCurrentFlutterwaveAccount);
+          setHasFlutterwaveAccount(hasSavedFlutterwaveAccount);
           setVirtualAccounts(accounts);
           if (accounts.length > 0) {
             setVirtualAccount(accounts[0]);
@@ -267,6 +266,9 @@ export default function AddMoneyScreen() {
           if (cachedAccount?.account_number) {
             setVirtualAccount(cachedAccount);
             setVirtualAccounts((current) => (current.length > 0 ? current : [cachedAccount]));
+            if (String(cachedAccount.bank_code || '').toUpperCase() === FLUTTERWAVE_BANK_CODE) {
+              setHasFlutterwaveAccount(true);
+            }
           }
         }
 
@@ -389,7 +391,7 @@ export default function AddMoneyScreen() {
         });
         await writeCachedVirtualAccount(userId, accountDetails);
         setIdentityNumber('');
-        setAccountGeneratedThisVisit(true);
+        setHasFlutterwaveAccount(true);
         if (identityType === 'nin') {
           setSavedNin(effectiveIdentityNumber);
         }
@@ -583,7 +585,7 @@ export default function AddMoneyScreen() {
       <View style={styles.ninSecurityNote}>
         <MaterialIcons name="lock-outline" size={20} color="#667085" style={styles.securityIcon} />
         <ThemedText style={styles.ninSecurityText}>
-          Your ID is sent securely to Flutterwave and kept on your account record for identity verification.
+          Your ID is sent securely to Flutterwave and saved to your account for verification. Check the beneficiary name shown by your bank before transferring; if it differs from the name here, do not send money and contact NetPay support.
         </ThemedText>
       </View>
     </View>
@@ -652,7 +654,7 @@ export default function AddMoneyScreen() {
 
   const renderVirtualAccountScreen = () => (
     <>
-      {hasVirtualAccount && accountGeneratedThisVisit ? (
+      {hasVirtualAccount && hasFlutterwaveAccount ? (
         <>
           <View style={styles.accountReadyHeader}>
             <View style={styles.accountReadyIcon}>
@@ -674,7 +676,7 @@ export default function AddMoneyScreen() {
               <ThemedText style={styles.infoIcon}>i</ThemedText>
             </View>
             <ThemedText style={styles.infoText}>
-              Use your bank app to transfer to the account above. Your wallet is credited automatically once the transfer is confirmed.
+              Before sending, check that your bank shows the same account name as above. If it shows a different name, do not transfer and contact NetPay support. Your wallet is credited automatically once a transfer is confirmed.
             </ThemedText>
           </View>
 

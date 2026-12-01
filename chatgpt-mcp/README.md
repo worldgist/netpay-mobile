@@ -21,7 +21,7 @@ ChatGPT Apps SDK / MCP server for NetPay. Reuses existing Supabase Auth, wallet 
 | `get_profile` | read |
 | `get_wallet_balance` | read |
 | `get_funding_details` | read |
-| `list_transactions` / `get_transaction` / `get_transaction_receipt` | read (+ HTML/PDF receipt) |
+| `list_transactions` / `get_transaction` / `get_transaction_receipt` | read (+ HTML/PDF receipt; successful receipts can be shared as text) |
 | `prepare_airtime_purchase` | prepare |
 | `prepare_data_purchase` | prepare |
 | `prepare_electricity_payment` | prepare |
@@ -31,7 +31,7 @@ ChatGPT Apps SDK / MCP server for NetPay. Reuses existing Supabase Auth, wallet 
 | `confirm_transaction` | write (idempotent; requires `pin_hash` from PIN modal) |
 | `disconnect_account` | revoke OAuth |
 
-Widgets: connect, balance, confirmation, receipt, transactions (`text/html+skybridge`).
+Widgets: connect, balance, confirmation, receipt, transactions (`text/html+skybridge`). Successful receipt cards offer a share action that opens the device share sheet where supported, copies the receipt text where clipboard access is available, or displays selectable receipt text as a mobile-friendly fallback. Failed and pending receipts do not show the share action.
 
 ## Setup
 
