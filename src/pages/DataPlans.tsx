@@ -93,6 +93,41 @@ const formatRelativeSyncTime = (date: Date | null) => {
   return `${diffHours} hours ago`;
 };
 
+const extractPlanArray = (value: unknown, preferredKeys: string[] = []): unknown[] => {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+
+  const record = value as Record<string, unknown>;
+  const keys = [
+    ...preferredKeys,
+    'plans',
+    'data',
+    'content',
+    'variations',
+    'varations',
+    'packages',
+    'items',
+    'products',
+    'result',
+  ];
+
+  for (const key of [...new Set(keys)]) {
+    if (key in record) {
+      const plans = extractPlanArray(record[key]);
+      if (plans.length) return plans;
+    }
+  }
+
+  for (const nested of Object.values(record)) {
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      const plans = extractPlanArray(nested);
+      if (plans.length) return plans;
+    }
+  }
+
+  return [];
+};
+
 const inferPlanType = (planName: string, explicitType?: string | null) => {
   if (explicitType && explicitType.trim()) {
     return explicitType.trim();
@@ -1060,43 +1095,10 @@ const DataPlans = () => {
           rawKeys: raw && typeof raw === 'object' ? Object.keys(raw) : [],
           sampleRaw: Array.isArray(raw) && raw.length > 0 ? JSON.stringify(raw[0]).substring(0, 200) : JSON.stringify(raw).substring(0, 200)
         });
-        let plansArray: any[] = [];
-
-        if (Array.isArray(raw)) {
-          plansArray = raw;
-        } else if (raw && typeof raw === 'object') {
-          // Handle different provider response formats
-          if (dataProvider === 'vtpass') {
-            // VTpass returns array directly in data.data
-            // Check if it's already an array or needs extraction
-            if (Array.isArray(raw)) {
-              plansArray = raw;
-            } else if (raw.content && Array.isArray(raw.content.varations)) {
-              // Handle VTpass nested format if present
-              plansArray = raw.content.varations;
-            } else {
-              plansArray = [];
-            }
-          } else {
-            // SMEPLUG and others might have nested structure
-            const keyed = (raw as any)[network.network_id] ?? (raw as any)[String(network.network_id)];
-            if (Array.isArray(keyed)) {
-              plansArray = keyed;
-            } else if (Array.isArray((raw as any).plans)) {
-              plansArray = (raw as any).plans;
-            } else {
-              const values = Object.values(raw as any);
-              const arrays = values.filter((v) => Array.isArray(v)) as any[];
-              if (arrays.length) {
-                plansArray = arrays.flat();
-              } else {
-                plansArray = values.filter((v) => v && typeof v === 'object') as any[];
-              }
-            }
-          }
-        } else if (Array.isArray((data as any).plans)) {
-          plansArray = (data as any).plans;
-        }
+        const plansArray = extractPlanArray(data, [
+          network.network_id,
+          network.name,
+        ]);
 
         if (!plansArray.length) {
           console.warn('No plans found in response:', {

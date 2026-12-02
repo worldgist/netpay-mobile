@@ -1,5 +1,5 @@
-/* NetPay landing PWA service worker — caches shell for home-screen installs. */
-const CACHE_NAME = "netpay-landing-v1";
+/* NetPay admin PWA service worker — caches the SPA shell for home-screen installs. */
+const CACHE_NAME = "netpay-admin-v2";
 const PRECACHE_URLS = ["/", "/logo.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -23,16 +23,38 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // App shell: network-first for navigations, cache-first for static assets.
+  // Keep app routes network-first, with an explicit cached-shell fallback offline.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("/", copy));
+          if (response.ok) {
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => {
+                if (url.pathname === "/") {
+                  return cache.put("/", copy);
+                }
+                return cache.put(request, copy);
+              }).catch((error) => {
+                console.error("Failed to cache navigation response:", error);
+              }),
+            );
+          }
           return response;
         })
-        .catch(() => caches.match("/") || caches.match(request)),
+        .catch(async () => {
+          const cachedRoute = await caches.match(request);
+          if (cachedRoute) return cachedRoute;
+
+          const cachedShell = await caches.match("/");
+          if (cachedShell) return cachedShell;
+
+          return new Response("NetPay is offline. Reconnect and try again.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }),
     );
     return;
   }
