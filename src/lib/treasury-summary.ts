@@ -12,7 +12,7 @@ export type TreasuryDatePreset =
 export type TreasuryBalanceStatus = "ok" | "low" | "critical" | "error" | "unconfigured";
 export type TreasuryLiquidityStatus = "healthy" | "moderate" | "low" | "critical" | "unknown";
 
-export type TreasuryVendorKey = "smeplug" | "plustive" | "mobilenig";
+export type TreasuryVendorKey = "smeplug" | "plustive" | "mobilenig" | "pairgate";
 
 export type TreasuryVendorBalance = {
   key: TreasuryVendorKey;
@@ -39,6 +39,7 @@ export type TreasurySummaryResponse = {
   settings?: {
     low_balance_threshold: number;
     critical_balance_threshold: number;
+    pairgate_wallet_balance: number | null;
     liquidity_bands: {
       healthy_min_pct: number;
       moderate_min_pct: number;

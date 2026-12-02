@@ -9,7 +9,7 @@ import {
 import { fetchSmeplugWalletBalance } from "../_shared/smeplug-balance.ts";
 import { flutterwaveJson } from "../_shared/flutterwave-http.ts";
 
-type VendorKey = "smeplug" | "plustive" | "mobilenig";
+type VendorKey = "smeplug" | "plustive" | "mobilenig" | "pairgate";
 
 type BalanceStatus = "ok" | "low" | "critical" | "error" | "unconfigured";
 
@@ -177,6 +177,7 @@ serve(async (req) => {
         "treasury_low_balance_threshold",
         "treasury_liquidity_thresholds",
         "treasury_vendor_thresholds",
+        "treasury_pairgate_wallet_balance",
       ]);
 
     const settingsMap = new Map<string, unknown>();
@@ -370,6 +371,19 @@ serve(async (req) => {
           throw error;
         }
       })(),
+      (async () => {
+        const setting = settingsMap.get("treasury_pairgate_wallet_balance");
+        const rawBalance = setting && typeof setting === "object"
+          ? (setting as Record<string, unknown>).balance
+          : null;
+        const configured = rawBalance !== null && rawBalance !== undefined && rawBalance !== "";
+        const amount = configured ? Number(rawBalance) : null;
+        return {
+          key: "pairgate" as const,
+          configured,
+          amount: amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null,
+        };
+      })(),
     ]);
 
     let flutterwaveAvailable: number | null = null;
@@ -390,6 +404,7 @@ serve(async (req) => {
       smeplug: { label: "SMEPLUG", role: "Airtime & data vending", detailPath: "/smeplug" },
       plustive: { label: "Plustive Impact", role: "Airtime, data, and bill vending", detailPath: "/plustive" },
       mobilenig: { label: "MobileNig", role: "Cable & electricity vending", detailPath: "/mobilenig" },
+      pairgate: { label: "PairGate", role: "Betting wallet float (manual balance)", detailPath: "/betting" },
     };
 
     for (const settled of balanceFetches) {
@@ -416,7 +431,7 @@ serve(async (req) => {
       const amount = value.amount;
       const status = statusForBalance(amount, th.low, th.critical, amount != null, value.configured);
       const days =
-        amount != null && avgDailyVendorSpend > 0
+        key !== "pairgate" && amount != null && avgDailyVendorSpend > 0
           ? Math.round((amount / avgDailyVendorSpend) * 10) / 10
           : null;
       vendors.push({
@@ -469,6 +484,7 @@ serve(async (req) => {
       settings: {
         low_balance_threshold: globalThresholds.low,
         critical_balance_threshold: globalThresholds.critical,
+        pairgate_wallet_balance: vendors.find((vendor) => vendor.key === "pairgate")?.balance ?? null,
         liquidity_bands: liquidityBands,
       },
       bank_gateway: {

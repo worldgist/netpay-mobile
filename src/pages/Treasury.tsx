@@ -16,12 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { formatNaira } from "@/lib/currency";
-import {
-  DEFAULT_VENDING_PROVIDERS,
-  coerceBillVendingProvider,
-  VENDING_SETTING_KEYS,
-  type VendingProviders,
-} from "@/lib/vending-settings";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LedgerBalanceMismatch } from "@/lib/ledger-balance";
 import { MOBILENIG_GATEWAY_FUNCTION, mobilenigActions } from "@/lib/mobilenig-gateway";
 import { invokeAuthedFunction } from "@/lib/invoke-authed-function";
@@ -40,20 +35,44 @@ import {
   AlertCircle,
   ArrowUpRight,
   Banknote,
+  BarChart3,
+  Cable,
   CreditCard,
+  Dices,
+  GraduationCap,
   History,
+  Lightbulb,
+  MinusCircle,
+  PlusCircle,
   RefreshCw,
+  Smartphone,
   Search,
   Settings2,
+  Tv,
   TrendingUp,
   Users,
   Wallet,
+  Wifi,
+  Zap,
 } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const TREASURY_THRESHOLD_KEY = "treasury_low_balance_threshold";
 const TREASURY_LIQUIDITY_KEY = "treasury_liquidity_thresholds";
+const TREASURY_PAIRGATE_BALANCE_KEY = "treasury_pairgate_wallet_balance";
 
-type VendorTxnKey = "smeplug" | "plustive" | "mobilenig" | "flutterwave";
+type VendorTxnKey = "smeplug" | "plustive" | "mobilenig" | "pairgate" | "flutterwave";
 
 interface TreasuryTransaction {
   id: string;
@@ -78,54 +97,78 @@ interface VendorTransaction {
   balanceAfter?: number | null;
   status: string;
   createdAt: string;
+  userId?: string | null;
   userName?: string | null;
   userEmail?: string | null;
+}
+
+interface TreasuryDashboardInsights {
+  dailyVolume: Array<{ date: string; label: string; amount: number }>;
+  servicePerformance: Array<{ key: string; label: string; amount: number; count: number }>;
+  revenueByService: Array<{ name: string; value: number }>;
+}
+
+interface TreasuryRevenueResponse {
+  success: boolean;
+  error?: string;
+  data?: Array<{
+    revenue_amount: number;
+    transaction_type: string;
+    transaction_status?: string | null;
+  }>;
+}
+
+interface VendorWalletHistoryResponse {
+  success: boolean;
+  error?: string;
+  message?: string;
+  transactions?: Record<string, unknown>[];
+}
+
+const TREASURY_SERVICE_LABELS: Record<string, string> = {
+  airtime: "Airtime",
+  data: "Data",
+  electricity: "Electricity",
+  cable_tv: "Cable TV",
+  betting: "Betting",
+  education: "Education",
+  transfer: "Transfers",
+  funding: "Fund Wallet",
+  other: "Other",
+};
+
+const TREASURY_SERVICE_COLORS = [
+  "hsl(var(--primary))",
+  "hsl(var(--chart-2))",
+  "hsl(var(--chart-3))",
+  "hsl(var(--chart-4))",
+  "hsl(var(--chart-5))",
+  "hsl(142 76% 36%)",
+  "hsl(28 92% 55%)",
+  "hsl(200 80% 50%)",
+  "hsl(var(--muted-foreground))",
+];
+
+function treasuryServiceKey(type: string | null | undefined): string {
+  const normalized = (type || "").toLowerCase().replace(/-/g, "_");
+  if (normalized.includes("airtime")) return "airtime";
+  if (normalized.includes("data")) return "data";
+  if (normalized.includes("electric")) return "electricity";
+  if (normalized.includes("cable")) return "cable_tv";
+  if (normalized.includes("betting")) return "betting";
+  if (normalized.includes("education") || normalized.includes("exam")) return "education";
+  if (normalized.includes("transfer")) return "transfer";
+  if (normalized.includes("fund") || normalized.includes("wallet") || normalized.includes("deposit")) return "funding";
+  return "other";
 }
 
 const VENDOR_LABELS: Record<VendorTxnKey, string> = {
   smeplug: "SMEPLUG",
   plustive: "Plustive Impact",
   mobilenig: "MobileNig",
+  pairgate: "PairGate",
   flutterwave: "Flutterwave",
 };
-
-type ServiceKey = keyof VendingProviders;
-
-const SERVICE_LABELS: Record<ServiceKey, string> = {
-  airtime: "Airtime",
-  data: "Data",
-  cable: "Cable TV",
-  electricity: "Electricity",
-  betting: "Betting",
-};
-
-const SERVICE_ADMIN_PATHS: Record<ServiceKey, string> = {
-  airtime: "/airtime",
-  data: "/data-plans",
-  cable: "/cable-tv",
-  electricity: "/electricity",
-  betting: "/betting",
-};
-
-function parseProviderSetting(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (value && typeof value === "object" && "provider" in value) {
-    return String((value as { provider?: string }).provider || "");
-  }
-  return "";
-}
-
-function formatVendorLabel(provider: string): string {
-  const normalized = provider.toLowerCase();
-  if (normalized === "ebills" || normalized === "ebills.africa" || normalized === "payvessel") return "—";
-  if (normalized === "plustive" || normalized === "plustiveimpact") return "Plustive Impact";
-  if (normalized === "smeplug") return "SMEPLUG";
-  if (normalized === "mobilenig") return "MobileNig";
-  if (normalized === "vtpass") return "VTPass";
-  if (normalized === "anyone") return "ANYONE";
-  if (normalized === "flutterwave") return "Flutterwave";
-  return provider || "N/A";
-}
 
 function getEbillsServiceLabel(service: string): string {
   switch (service) {
@@ -172,8 +215,19 @@ function mapWalletHistoryTx(
   };
 }
 
-function mapPlustiveDbTx(tx: Record<string, unknown>, serviceType: string): VendorTransaction {
-  const profiles = tx.profiles as { full_name?: string | null; email?: string | null } | null | undefined;
+const PROVIDER_SERVICE_TABLES = [
+  { table: "airtime_transactions", service: "airtime" },
+  { table: "data_transactions", service: "data" },
+  { table: "electricity_transactions", service: "electricity" },
+  { table: "cable_tv_transactions", service: "cable_tv" },
+  { table: "betting_transactions", service: "betting" },
+] as const;
+
+function mapProviderPurchaseTx(
+  tx: Record<string, unknown>,
+  vendor: VendorTxnKey,
+  service: string,
+): VendorTransaction {
   const detail =
     tx.meter_number ||
     tx.phone_number ||
@@ -182,55 +236,74 @@ function mapPlustiveDbTx(tx: Record<string, unknown>, serviceType: string): Vend
     tx.customer_name ||
     tx.plan_name ||
     tx.network ||
-    tx.betting_provider;
+    tx.betting_provider ||
+    tx.provider;
 
   return {
-    id: String(tx.id),
-    vendor: "plustive",
+    id: String(tx.id || tx.reference),
+    vendor,
     reference: String(tx.reference || tx.id),
     type: "debit",
-    service: serviceType,
-    description: detail ? String(detail) : getEbillsServiceLabel(serviceType),
-    amount: Number(tx.amount ?? tx.purchase_amount ?? 0),
+    service,
+    description: detail ? String(detail) : getEbillsServiceLabel(service),
+    amount: Math.abs(Number(tx.amount ?? tx.purchase_amount ?? 0)),
     balanceAfter: tx.balance_after != null ? Number(tx.balance_after) : null,
     status: String(tx.status || "unknown"),
-    createdAt: String(tx.created_at),
-    userName: profiles?.full_name,
-    userEmail: profiles?.email,
+    createdAt: String(tx.created_at || ""),
+    userId: typeof tx.user_id === "string" ? tx.user_id : null,
+    userName: null,
+    userEmail: null,
   };
 }
 
-const PLUSTIVE_SERVICE_TABLES = [
-  { table: "airtime_transactions", service: "airtime" },
-  { table: "data_transactions", service: "data" },
-] as const;
-
-async function fetchPlustiveVendorTransactions(): Promise<VendorTransaction[]> {
-  const results = await Promise.all(
-    PLUSTIVE_SERVICE_TABLES.map(async ({ table, service }) => {
-      const { data, error } = await supabase
+async function fetchProviderPurchaseTransactions(vendor: VendorTxnKey): Promise<VendorTransaction[]> {
+  const dynamicClient = supabase as SupabaseClient;
+  const results = await Promise.allSettled(
+    PROVIDER_SERVICE_TABLES.map(async ({ table, service }) => {
+      const { data, error } = await dynamicClient
         .from(table)
-        .select(`
-          *,
-          profiles:user_id (
-            full_name,
-            email
-          )
-        `)
-        .eq("vending_provider", "plustive")
+        .select("*")
+        .eq("vending_provider", vendor)
         .order("created_at", { ascending: false })
         .limit(200);
-      if (error) {
-        console.warn(`Plustive ${table} lookup failed:`, error.message);
-        return [] as VendorTransaction[];
-      }
-      return (data || []).map((row) => mapPlustiveDbTx(row as Record<string, unknown>, service));
+      if (error) throw new Error(`${table} lookup failed: ${error.message}`);
+      return (data || []).map((row) => mapProviderPurchaseTx(row as Record<string, unknown>, vendor, service));
     }),
   );
 
-  return results
-    .flat()
+  const transactions = results.flatMap((result) => result.status === "fulfilled" ? result.value : [])
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  if (!transactions.length && results.every((result) => result.status === "rejected")) {
+    const errors = results
+      .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+      .map((result) => result.reason instanceof Error ? result.reason.message : String(result.reason));
+    throw new Error(errors.join("; "));
+  }
+
+  if (!transactions.length) return transactions;
+
+  const userIds = Array.from(new Set(
+    transactions.map((transaction) => transaction.userId).filter((id): id is string => Boolean(id)),
+  ));
+  if (!userIds.length) return transactions;
+
+  const { data: profiles, error: profilesError } = await supabase
+    .from("profiles")
+    .select("id, full_name, email")
+    .in("id", userIds);
+  if (profilesError) throw profilesError;
+
+  const profileById = new Map(
+    (profiles || []).map((profile) => [profile.id, profile]),
+  );
+  return transactions.map((transaction) => {
+    const profile = transaction.userId ? profileById.get(transaction.userId) : undefined;
+    return {
+      ...transaction,
+      userName: profile?.full_name,
+      userEmail: profile?.email,
+    };
+  });
 }
 
 function mapFlutterwaveFundingTx(tx: Record<string, unknown>): VendorTransaction {
@@ -338,23 +411,32 @@ export default function Treasury() {
   const [ledgerMismatches, setLedgerMismatches] = useState<LedgerBalanceMismatch[]>([]);
   const [reconcileUserId, setReconcileUserId] = useState<string | null>(null);
   const [reconcileDialogOpen, setReconcileDialogOpen] = useState(false);
-  const [vendingProviders, setVendingProviders] = useState<VendingProviders>(DEFAULT_VENDING_PROVIDERS);
-
   const [lowThresholdInput, setLowThresholdInput] = useState("5000");
   const [criticalThresholdInput, setCriticalThresholdInput] = useState("2000");
   const [healthyMinInput, setHealthyMinInput] = useState("100");
   const [moderateMinInput, setModerateMinInput] = useState("75");
   const [lowMinInput, setLowMinInput] = useState("50");
+  const [pairgateBalanceInput, setPairgateBalanceInput] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [transactions, setTransactions] = useState<TreasuryTransaction[]>([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [dashboardInsights, setDashboardInsights] = useState<TreasuryDashboardInsights>({
+    dailyVolume: [],
+    servicePerformance: [],
+    revenueByService: [],
+  });
+  const [loadingDashboardInsights, setLoadingDashboardInsights] = useState(false);
 
   const [selectedVendor, setSelectedVendor] = useState<VendorTxnKey>("smeplug");
   const [vendorTransactions, setVendorTransactions] = useState<VendorTransaction[]>([]);
   const [loadingVendorTransactions, setLoadingVendorTransactions] = useState(false);
+  const [vendorTransactionError, setVendorTransactionError] = useState<string | null>(null);
+  const [vendorTransactionSource, setVendorTransactionSource] = useState<
+    "provider_history" | "provider_account" | "platform_purchases" | null
+  >(null);
   const [vendorSearchQuery, setVendorSearchQuery] = useState("");
   const [vendorStatusFilter, setVendorStatusFilter] = useState("all");
   const [vendorServiceFilter, setVendorServiceFilter] = useState("all");
@@ -365,26 +447,6 @@ export default function Treasury() {
   const metrics = summary?.metrics;
   const bankGateway = summary?.bank_gateway;
   const bands = summary?.settings?.liquidity_bands;
-
-  const fetchVendingProviders = useCallback(async () => {
-    const { data } = await supabase
-      .from("app_settings")
-      .select("setting_key, setting_value")
-      .in("setting_key", [...VENDING_SETTING_KEYS]);
-
-    const map: Record<string, string> = {};
-    for (const row of data || []) {
-      map[row.setting_key] = parseProviderSetting(row.setting_value);
-    }
-
-    setVendingProviders({
-      airtime: coerceBillVendingProvider(map.airtime_provider || "", DEFAULT_VENDING_PROVIDERS.airtime, "airtime"),
-      data: coerceBillVendingProvider(map.data_provider || "", DEFAULT_VENDING_PROVIDERS.data, "data"),
-      cable: coerceBillVendingProvider(map.cable_provider || "", DEFAULT_VENDING_PROVIDERS.cable, "cable"),
-      electricity: coerceBillVendingProvider(map.electricity_provider || "", DEFAULT_VENDING_PROVIDERS.electricity, "electricity"),
-      betting: coerceBillVendingProvider(map.betting_provider || "", DEFAULT_VENDING_PROVIDERS.betting, "betting"),
-    });
-  }, []);
 
   const fetchRecentTransactions = useCallback(async () => {
     setLoadingTransactions(true);
@@ -419,6 +481,99 @@ export default function Treasury() {
     }
   }, [toast]);
 
+  const fetchDashboardInsights = useCallback(async () => {
+    setLoadingDashboardInsights(true);
+    try {
+      const end = new Date();
+      const start = new Date(end);
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - 6);
+
+      const ledgerRows: Array<{ amount: number | null; transaction_type: string | null; created_at: string }> = [];
+      let ledgerOffset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from("user_transactions")
+          .select("amount, transaction_type, created_at")
+          .gte("created_at", start.toISOString())
+          .lte("created_at", end.toISOString())
+          .order("created_at", { ascending: true })
+          .range(ledgerOffset, ledgerOffset + 999);
+        if (error) throw error;
+
+        const page = data || [];
+        ledgerRows.push(...page);
+        if (page.length < 1000) break;
+        ledgerOffset += 1000;
+      }
+
+      const { data: revenuePayload, error: revenueError } = await supabase.functions.invoke<TreasuryRevenueResponse>(
+        "fetch-admin-platform-revenue",
+        { body: { typeFilter: "all", dateFilter: "week", limit: 5000 } },
+      );
+      if (revenueError) throw revenueError;
+      if (!revenuePayload?.success) {
+        throw new Error(revenuePayload?.error || "Failed to fetch service revenue");
+      }
+      const revenueRows = revenuePayload.data || [];
+
+      const dailyTotals = new Map<string, number>();
+      const serviceTotals = new Map<string, { amount: number; count: number }>();
+      for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
+        const day = new Date(start);
+        day.setDate(start.getDate() + dayOffset);
+        dailyTotals.set(format(day, "yyyy-MM-dd"), 0);
+      }
+      for (const row of ledgerRows) {
+        const amount = Math.abs(Number(row.amount || 0));
+        const dayKey = format(new Date(row.created_at), "yyyy-MM-dd");
+        dailyTotals.set(dayKey, (dailyTotals.get(dayKey) || 0) + amount);
+
+        const key = treasuryServiceKey(row.transaction_type);
+        const current = serviceTotals.get(key) || { amount: 0, count: 0 };
+        current.amount += amount;
+        current.count += 1;
+        serviceTotals.set(key, current);
+      }
+
+      const revenueTotals = new Map<string, number>();
+      for (const row of revenueRows) {
+        if (row.transaction_status && row.transaction_status !== "completed") continue;
+        const key = treasuryServiceKey(row.transaction_type);
+        revenueTotals.set(key, (revenueTotals.get(key) || 0) + Number(row.revenue_amount || 0));
+      }
+
+      const serviceKeys = ["airtime", "data", "electricity", "cable_tv", "betting", "education", "transfer", "funding"];
+      setDashboardInsights({
+        dailyVolume: Array.from(dailyTotals, ([date, amount]) => ({
+          date,
+          label: format(new Date(`${date}T12:00:00`), "MMM d"),
+          amount,
+        })),
+        servicePerformance: serviceKeys.map((key) => ({
+          key,
+          label: TREASURY_SERVICE_LABELS[key],
+          amount: serviceTotals.get(key)?.amount || 0,
+          count: serviceTotals.get(key)?.count || 0,
+        })),
+        revenueByService: Array.from(revenueTotals, ([key, value]) => ({
+          name: TREASURY_SERVICE_LABELS[key] || TREASURY_SERVICE_LABELS.other,
+          value,
+        })).filter((row) => row.value > 0),
+      });
+    } catch (error) {
+      console.error("Treasury dashboard insights failed:", error);
+      toast({
+        title: "Dashboard trends unavailable",
+        description: error instanceof Error ? error.message : "Could not load service and volume trends",
+        variant: "destructive",
+      });
+      setDashboardInsights({ dailyVolume: [], servicePerformance: [], revenueByService: [] });
+    } finally {
+      setLoadingDashboardInsights(false);
+    }
+  }, [toast]);
+
   const fetchTreasurySummary = useCallback(async () => {
     const body: Record<string, string> = { preset: datePreset };
     if (datePreset === "custom") {
@@ -435,7 +590,10 @@ export default function Treasury() {
     const removedVendors = incomingVendors.filter((vendor) => vendor.key === "ebills" || vendor.key === "payvessel");
     let nextVendors = incomingVendors.filter(
       (vendor): vendor is TreasuryVendorBalance =>
-        vendor.key === "smeplug" || vendor.key === "plustive" || vendor.key === "mobilenig",
+        vendor.key === "smeplug" ||
+        vendor.key === "plustive" ||
+        vendor.key === "mobilenig" ||
+        vendor.key === "pairgate",
     );
 
     if (!nextVendors.some((vendor) => vendor.key === "plustive")) {
@@ -493,6 +651,11 @@ export default function Treasury() {
     if (payload.settings) {
       setLowThresholdInput(String(payload.settings.low_balance_threshold));
       setCriticalThresholdInput(String(payload.settings.critical_balance_threshold));
+      setPairgateBalanceInput(
+        payload.settings.pairgate_wallet_balance == null
+          ? ""
+          : String(payload.settings.pairgate_wallet_balance),
+      );
       setHealthyMinInput(String(payload.settings.liquidity_bands.healthy_min_pct));
       setModerateMinInput(String(payload.settings.liquidity_bands.moderate_min_pct));
       setLowMinInput(String(payload.settings.liquidity_bands.low_min_pct));
@@ -503,50 +666,78 @@ export default function Treasury() {
 
   const fetchVendorTransactions = useCallback(async () => {
     setLoadingVendorTransactions(true);
+    setVendorTransactionError(null);
+    setVendorTransactionSource(null);
     try {
-      if (selectedVendor === "plustive") {
-        const rows = await fetchPlustiveVendorTransactions();
-        setVendorTransactions(rows);
-        return;
-      }
-
       if (selectedVendor === "flutterwave") {
         const rows = await fetchFlutterwaveVendorTransactions();
         setVendorTransactions(rows);
+        setVendorTransactionSource("provider_account");
         return;
       }
 
-      const functionByVendor: Record<Exclude<VendorTxnKey, "plustive" | "flutterwave">, string> = {
-        smeplug: "fetch-smeplug-wallet-history",
-        mobilenig: MOBILENIG_GATEWAY_FUNCTION,
-      };
-
-      const payload = selectedVendor === "mobilenig"
-        ? mobilenigActions.walletHistory(
-            vendorTransIdSearch.trim()
-              ? { trans_id: vendorTransIdSearch.trim() }
-              : { page: vendorPage, per_page: 15 },
-          )
-        : vendorTransIdSearch.trim()
-          ? { trans_id: vendorTransIdSearch.trim() }
-          : { page: vendorPage, per_page: 15 };
-
-      const { data, error } = await invokeAuthedFunction(functionByVendor[selectedVendor], {
-        body: payload,
-      });
-
-      if (error) throw error;
-      if (!data?.success) {
-        throw new Error(data?.error || data?.message || "Failed to fetch vendor transactions");
+      if (selectedVendor === "plustive" || selectedVendor === "pairgate") {
+        setVendorTransactions(await fetchProviderPurchaseTransactions(selectedVendor));
+        setVendorTransactionSource("platform_purchases");
+        return;
       }
 
-      const rows = (data.transactions || []).map((tx: Record<string, unknown>, index: number) =>
-        mapWalletHistoryTx(selectedVendor, tx, index),
-      );
-      setVendorTransactions(rows);
+      let historyRows: VendorTransaction[] = [];
+      let historyError: Error | null = null;
+      try {
+        const functionName = selectedVendor === "smeplug"
+          ? "fetch-smeplug-wallet-history"
+          : MOBILENIG_GATEWAY_FUNCTION;
+        const payload = selectedVendor === "mobilenig"
+          ? mobilenigActions.walletHistory(
+              vendorTransIdSearch.trim()
+                ? { trans_id: vendorTransIdSearch.trim() }
+                  : { page: vendorPage, per_page: 10 },
+            )
+          : vendorTransIdSearch.trim()
+            ? { trans_id: vendorTransIdSearch.trim() }
+            : { page: vendorPage, per_page: 10 };
+
+        const { data, error } = await invokeAuthedFunction<VendorWalletHistoryResponse>(functionName, {
+          body: payload,
+        });
+        if (error) throw error;
+        if (!data?.success) {
+          throw new Error(data?.error || data?.message || "Provider wallet history request failed");
+        }
+        historyRows = (data.transactions || []).map((tx, index) =>
+          mapWalletHistoryTx(selectedVendor, tx, index),
+        );
+      } catch (error) {
+        historyError = error instanceof Error ? error : new Error(String(error));
+        console.error(`${VENDOR_LABELS[selectedVendor]} wallet history failed:`, error);
+      }
+
+      if (historyRows.length) {
+        setVendorTransactions(historyRows);
+        setVendorTransactionSource("provider_history");
+        return;
+      }
+
+      try {
+        const searchId = vendorTransIdSearch.trim().toLowerCase();
+        const purchaseRows = (await fetchProviderPurchaseTransactions(selectedVendor)).filter((row) =>
+          !searchId || row.reference.toLowerCase().includes(searchId) || row.id.toLowerCase().includes(searchId),
+        );
+        if (!purchaseRows.length && historyError) throw historyError;
+        setVendorTransactions(purchaseRows);
+        setVendorTransactionSource("platform_purchases");
+      } catch (error) {
+        if (historyError) {
+          const purchaseError = error instanceof Error ? error.message : String(error);
+          throw new Error(`${historyError.message}. Platform purchase fallback failed: ${purchaseError}`);
+        }
+        throw error;
+      }
     } catch (error) {
       console.error("Error fetching vendor transactions:", error);
       setVendorTransactions([]);
+      setVendorTransactionError(error instanceof Error ? error.message : "Failed to fetch vendor transactions");
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to fetch vendor transactions",
@@ -571,8 +762,8 @@ export default function Treasury() {
       try {
         await Promise.all([
           fetchTreasurySummary(),
-          fetchVendingProviders(),
           fetchRecentTransactions(),
+          fetchDashboardInsights(),
         ]);
       } catch (error) {
         console.error("Treasury load failed:", error);
@@ -586,7 +777,7 @@ export default function Treasury() {
         setRefreshing(false);
       }
     },
-    [fetchRecentTransactions, fetchTreasurySummary, fetchVendingProviders, toast],
+    [fetchDashboardInsights, fetchRecentTransactions, fetchTreasurySummary, toast],
   );
 
   useEffect(() => {
@@ -644,11 +835,15 @@ export default function Treasury() {
     const healthy = Number(healthyMinInput);
     const moderate = Number(moderateMinInput);
     const lowBand = Number(lowMinInput);
+    const pairgateBalance = pairgateBalanceInput.trim() === "" ? null : Number(pairgateBalanceInput);
 
-    if (![low, critical, healthy, moderate, lowBand].every((n) => Number.isFinite(n) && n >= 0)) {
+    if (
+      ![low, critical, healthy, moderate, lowBand].every((n) => Number.isFinite(n) && n >= 0) ||
+      (pairgateBalance != null && (!Number.isFinite(pairgateBalance) || pairgateBalance < 0))
+    ) {
       toast({
         title: "Invalid settings",
-        description: "Enter valid non-negative numbers",
+        description: "Enter valid non-negative numbers for all treasury settings and the PairGate balance",
         variant: "destructive",
       });
       return;
@@ -691,7 +886,18 @@ export default function Treasury() {
       );
       if (liquidityError) throw liquidityError;
 
-      toast({ title: "Saved", description: "Treasury thresholds updated" });
+      const { error: pairgateBalanceError } = await supabase.from("app_settings").upsert(
+        {
+          setting_key: TREASURY_PAIRGATE_BALANCE_KEY,
+          setting_value: { balance: pairgateBalance },
+          setting_category: "system",
+          description: "Manually maintained PairGate wallet balance (NGN), included in treasury liquidity.",
+        },
+        { onConflict: "setting_key" },
+      );
+      if (pairgateBalanceError) throw pairgateBalanceError;
+
+      toast({ title: "Saved", description: "Treasury thresholds and PairGate balance updated" });
       await fetchTreasurySummary();
     } catch (error) {
       console.error("Failed to save treasury settings:", error);
@@ -728,7 +934,8 @@ export default function Treasury() {
     return Array.from(types).sort();
   }, [transactions]);
 
-  const showVendorUserColumn = selectedVendor === "plustive" || selectedVendor === "flutterwave";
+  const showVendorUserColumn =
+    selectedVendor === "flutterwave" || vendorTransactionSource === "platform_purchases";
   const vendorTableColSpan = showVendorUserColumn ? 9 : 8;
 
   const vendorServiceTypes = useMemo(() => {
@@ -757,11 +964,23 @@ export default function Treasury() {
     });
   }, [vendorTransactions, vendorSearchQuery, vendorStatusFilter, vendorServiceFilter]);
 
+  const vendorTransactionsPerPage = 10;
+  const serverPaginatedVendorHistory = vendorTransactionSource === "provider_history";
+  const vendorTotalPages = serverPaginatedVendorHistory
+    ? 10
+    : Math.max(1, Math.ceil(filteredVendorTransactions.length / vendorTransactionsPerPage));
+  const visibleVendorTransactions = serverPaginatedVendorHistory
+    ? filteredVendorTransactions
+    : filteredVendorTransactions.slice(
+        (vendorPage - 1) * vendorTransactionsPerPage,
+        vendorPage * vendorTransactionsPerPage,
+      );
+
   const coveragePct = metrics?.liquidity_coverage_pct ?? null;
   const gaugeValue = coveragePct == null ? 0 : Math.max(0, Math.min(150, coveragePct));
   const gaugeProgress = (gaugeValue / 150) * 100;
 
-  const overviewCards = (
+  const legacyOverviewCards = (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -1026,6 +1245,409 @@ export default function Treasury() {
     </div>
   );
 
+  const serviceIcons = {
+    airtime: Smartphone,
+    data: Wifi,
+    electricity: Zap,
+    cable_tv: Cable,
+    betting: Dices,
+    education: GraduationCap,
+    transfer: ArrowUpRight,
+    funding: Wallet,
+  };
+
+  const overviewCards = (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">Treasury Overview</h2>
+          <p className="text-sm text-muted-foreground">
+            {lastSyncedAt ? `Updated ${format(lastSyncedAt, "h:mm a")}` : "Financial operations and liquidity"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Period</Label>
+            <Select value={datePreset} onValueChange={(value) => setDatePreset(value as TreasuryDatePreset)}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TREASURY_DATE_PRESETS.map((preset) => (
+                  <SelectItem key={preset.value} value={preset.value}>{preset.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {datePreset === "custom" && (
+            <>
+              <div className="space-y-1">
+                <Label className="text-xs">Start</Label>
+                <Input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">End</Label>
+                <Input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} />
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {[
+          { label: "Total Platform Volume", value: metrics?.txn_volume_period || 0, icon: BarChart3, detail: `${(metrics?.txn_count_period || 0).toLocaleString()} transactions` },
+          { label: "Total Revenue", value: metrics?.platform_revenue_period || 0, icon: Wallet, detail: `All-time ${formatNaira(metrics?.platform_revenue_all_time || 0)}` },
+          { label: "Net Profit", value: metrics?.net_profit_period || 0, icon: TrendingUp, detail: `Tracked expenses ${formatNaira(metrics?.platform_expenses_period || 0)}` },
+          { label: "Customer Wallet Liability", value: metrics?.customer_wallet_liability || 0, icon: Users, detail: `${(metrics?.wallet_count || 0).toLocaleString()} customer wallets` },
+          { label: "Available Treasury Liquidity", value: metrics?.available_liquidity || 0, icon: Banknote, detail: `Coverage ${coveragePct == null ? "—" : `${coveragePct.toFixed(1)}%`}` },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <Card key={item.label} className="relative overflow-hidden border-primary/15 bg-gradient-to-br from-card to-primary/5">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-2">
+                  <Icon className="h-4 w-4 text-primary" />
+                  {item.label}
+                </CardDescription>
+                <CardTitle className="text-xl xl:text-2xl">
+                  {loading ? <Skeleton className="h-7 w-28" /> : formatNaira(item.value)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">{item.detail}</CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      {!loading && metrics && !metrics.ledger_summary_available && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>
+            Ledger summary unavailable — showing profile cache totals. Open{" "}
+            <Link to="/ledger" className="underline font-medium">Ledger</Link> or redeploy{" "}
+            <code className="text-xs">get-ledger-summary</code>.
+          </AlertDescription>
+        </Alert>
+      )}
+      {!loading && (metrics?.ledger_mismatch_count || 0) > 0 && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{metrics?.ledger_mismatch_count} wallet balance mismatch(es) need review.</span>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/ledger#balance-drift" className="self-center font-medium underline">Open Ledger</Link>
+              {ledgerMismatches.slice(0, 2).map((row) => (
+                <Button
+                  key={row.user_id}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setReconcileUserId(row.user_id);
+                    setReconcileDialogOpen(true);
+                  }}
+                >
+                  Reconcile {row.full_name || row.email || row.user_id.slice(0, 8)}
+                </Button>
+              ))}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-12">
+        <Card className="xl:col-span-6">
+          <CardHeader>
+            <CardTitle>Transaction Volume</CardTitle>
+            <CardDescription>Daily wallet ledger activity over the last 7 days</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {loadingDashboardInsights ? (
+              <Skeleton className="h-[230px] w-full" />
+            ) : dashboardInsights.dailyVolume.length ? (
+              <ResponsiveContainer width="100%" height={230}>
+                <AreaChart data={dashboardInsights.dailyVolume} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="treasuryVolumeFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} />
+                  <YAxis width={76} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatNaira(value)} />
+                  <Tooltip formatter={(value) => formatNaira(Number(value))} />
+                  <Area
+                    type="monotone"
+                    dataKey="amount"
+                    name="Volume"
+                    stroke="hsl(var(--primary))"
+                    strokeWidth={2.5}
+                    fill="url(#treasuryVolumeFill)"
+                    activeDot={{ r: 5 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex h-[230px] items-center justify-center text-sm text-muted-foreground">
+                No transaction volume available for the last 7 days.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-4">
+          <CardHeader>
+            <CardTitle>Revenue by Service</CardTitle>
+            <CardDescription>Completed platform revenue over the last 7 days</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {loadingDashboardInsights ? (
+              <Skeleton className="h-[230px] w-full" />
+            ) : dashboardInsights.revenueByService.length ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(130px,1fr)_1fr] xl:grid-cols-1 2xl:grid-cols-[minmax(130px,1fr)_1fr]">
+                <div className="relative h-[210px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={dashboardInsights.revenueByService}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius="57%"
+                        outerRadius="88%"
+                        paddingAngle={2}
+                      >
+                        {dashboardInsights.revenueByService.map((row, index) => (
+                          <Cell key={row.name} fill={TREASURY_SERVICE_COLORS[index % TREASURY_SERVICE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(value) => formatNaira(Number(value))} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-lg font-bold">
+                      {formatNaira(dashboardInsights.revenueByService.reduce((sum, row) => sum + row.value, 0))}
+                    </span>
+                    <span className="text-xs text-muted-foreground">Revenue</span>
+                  </div>
+                </div>
+                <div className="space-y-2 self-center">
+                  {dashboardInsights.revenueByService.map((row, index) => (
+                    <div key={row.name} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: TREASURY_SERVICE_COLORS[index % TREASURY_SERVICE_COLORS.length] }}
+                        />
+                        <span className="truncate">{row.name}</span>
+                      </span>
+                      <span className="font-medium">{formatNaira(row.value)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-[230px] items-center justify-center text-sm text-muted-foreground">
+                No completed service revenue in the last 7 days.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-2">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Lightbulb className="h-4 w-4 text-primary" /> Quick Actions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {[
+              { label: "Credit Customer Wallet", path: "/wallets", icon: PlusCircle },
+              { label: "Debit Customer Wallet", path: "/wallets", icon: MinusCircle },
+              { label: "Review Transactions", path: "/transactions", icon: RefreshCw },
+              { label: "Manage Flutterwave", path: "/flutterwave", icon: Banknote },
+              { label: "Set Data Pricing", path: "/data-plans", icon: Settings2 },
+              { label: "Generate Financial Report", path: "/transactions", icon: BarChart3 },
+            ].map((action) => {
+              const Icon = action.icon;
+              return (
+                <Button key={action.label} asChild variant="outline" className="h-auto w-full justify-start gap-2 px-3 py-2 text-left">
+                  <Link to={action.path}>
+                    <Icon className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="truncate text-xs">{action.label}</span>
+                    <ArrowUpRight className="ml-auto h-3 w-3 shrink-0" />
+                  </Link>
+                </Button>
+              );
+            })}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle>Service Treasury Performance</CardTitle>
+            <CardDescription>Ledger activity over the last 7 days</CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/transactions">View details <ArrowUpRight className="ml-1 h-3 w-3" /></Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
+            {dashboardInsights.servicePerformance.map((service) => {
+              const Icon = serviceIcons[service.key as keyof typeof serviceIcons] || Wallet;
+              return (
+                <div key={service.key} className="rounded-lg border bg-card p-3">
+                  <div className="mb-2 flex items-center gap-2 text-xs font-medium">
+                    <Icon className="h-4 w-4 text-primary" />
+                    <span className="truncate">{service.label}</span>
+                  </div>
+                  <p className="text-base font-semibold">{formatNaira(service.amount)}</p>
+                  <p className="text-xs text-muted-foreground">{service.count.toLocaleString()} ledger entries</p>
+                </div>
+              );
+            })}
+            {loadingDashboardInsights && <Skeleton className="h-24 w-full" />}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3">
+            <div>
+              <CardTitle>Treasury Accounts &amp; Liquidity</CardTitle>
+              <CardDescription>Provider balances and available platform liquidity</CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setActiveTab("vendors")}>
+              View all accounts <ArrowUpRight className="ml-1 h-3 w-3" />
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {bankGateway && (
+              <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{bankGateway.label}</p>
+                  <p className="text-xs text-muted-foreground">{bankGateway.role}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm font-semibold">
+                    {bankGateway.available == null || bankGateway.status === "error" ? "Unavailable" : formatNaira(bankGateway.available)}
+                  </span>
+                  {balanceStatusBadge(bankGateway.status)}
+                </div>
+              </div>
+            )}
+            {vendors.map((account) => (
+              <div key={account.key} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{account.label}</p>
+                  <p className="text-xs text-muted-foreground">{account.role}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm font-semibold">
+                    {account.balance == null ? "Unavailable" : formatNaira(account.balance)}
+                  </span>
+                  {balanceStatusBadge(account.status)}
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center justify-between rounded-md bg-primary px-4 py-3 text-primary-foreground">
+              <span className="text-sm font-medium">Available Treasury Liquidity</span>
+              <span className="font-bold">{formatNaira(metrics?.available_liquidity || 0)}</span>
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Liquidity coverage</span>
+                <span>{coveragePct == null ? "—" : `${coveragePct.toFixed(1)}%`}</span>
+              </div>
+              <Progress value={gaugeProgress} className="h-2" />
+              <p className="text-xs text-muted-foreground">
+                Assets less wallet liability and pending refunds ({formatNaira(metrics?.pending_refund_obligations || 0)})
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3">
+            <div>
+              <CardTitle>Recent Treasury Transactions</CardTitle>
+              <CardDescription>Latest platform wallet ledger entries</CardDescription>
+            </div>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/transactions">View all <ArrowUpRight className="ml-1 h-3 w-3" /></Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {loadingTransactions ? (
+              <div className="space-y-3">
+                {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-10 w-full" />)}
+              </div>
+            ) : transactions.length ? (
+              <div className="space-y-2">
+                {transactions.slice(0, 5).map((transaction) => (
+                  <div key={transaction.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {transaction.reference || transaction.id.slice(0, 12)}
+                      </p>
+                      <p className="truncate text-xs capitalize text-muted-foreground">
+                        {ledgerTypeLabel(transaction.transaction_type)} · {transaction.profiles?.full_name || transaction.profiles?.email || "Customer"}
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold">{formatNaira(Number(transaction.amount || 0))}</span>
+                    <span className="hidden text-right text-xs text-muted-foreground sm:block">
+                      {format(new Date(transaction.created_at), "h:mm a")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-sm text-muted-foreground">No recent transactions found.</div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <AlertCircle className="h-5 w-5 text-primary" /> Treasury Alerts
+            {alerts.length > 0 && <Badge variant="destructive">{alerts.length}</Badge>}
+          </CardTitle>
+          <CardDescription>Provider balance and reconciliation notices</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {alerts.length ? alerts.slice(0, 5).map((alert, index) => (
+            <Alert
+              key={`${alert.code}-${index}`}
+              variant={alert.severity === "critical" ? "destructive" : "default"}
+              className="py-3"
+            >
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{alert.message}</AlertDescription>
+            </Alert>
+          )) : <p className="text-sm text-muted-foreground">No active treasury alerts.</p>}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card><CardHeader className="pb-2"><CardDescription>Total Treasury Assets</CardDescription><CardTitle className="text-xl">{formatNaira(metrics?.total_treasury_assets || 0)}</CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">Flutterwave, synced vendors, and recorded PairGate float</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Vendor Wallet Total</CardDescription><CardTitle className="text-xl">{formatNaira(metrics?.vendor_wallet_total || 0)}</CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">Synced provider balances plus recorded PairGate float</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Completed Funding</CardDescription><CardTitle className="text-xl">{formatNaira(metrics?.funding_volume_period || 0)}</CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">{(metrics?.funding_count_period || 0).toLocaleString()} completed fundings in period</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Vendor Spend</CardDescription><CardTitle className="text-xl">{formatNaira(metrics?.vendor_spend_volume_period || 0)}</CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">{(metrics?.vendor_spend_count_period || 0).toLocaleString()} successful purchases · daily 7d avg {formatNaira(metrics?.avg_daily_vendor_spend_7d || 0)}</CardContent></Card>
+      </div>
+
+      <details className="rounded-lg border bg-card p-4">
+        <summary className="cursor-pointer text-sm font-medium">Detailed treasury metrics</summary>
+        <div className="pt-4">{legacyOverviewCards}</div>
+      </details>
+    </div>
+  );
+
   const vendorWalletGrid = (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {bankGateway && (
@@ -1075,17 +1697,34 @@ export default function Treasury() {
               <p className="text-3xl font-bold text-primary">{formatNaira(wallet.balance)}</p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {wallet.status === "unconfigured" ? "Credentials not configured" : "Balance unavailable"}
+                {wallet.key === "pairgate" && wallet.status === "unconfigured"
+                  ? "Balance not entered"
+                  : wallet.status === "unconfigured"
+                    ? "Credentials not configured"
+                    : "Balance unavailable"}
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              {wallet.estimatedDaysRemaining != null
-                ? `~${wallet.estimatedDaysRemaining} days of runway at 7-day avg spend`
-                : `Alert below ${formatNaira(summary?.settings?.low_balance_threshold || 5000)}`}
+              {wallet.key === "pairgate"
+                ? "Manually maintained; included in treasury liquidity when recorded"
+                : wallet.estimatedDaysRemaining != null
+                  ? `~${wallet.estimatedDaysRemaining} days of runway at 7-day avg spend`
+                  : `Alert below ${formatNaira(summary?.settings?.low_balance_threshold || 5000)}`}
             </p>
-            <Button asChild variant="outline" size="sm" className="w-full">
-              <Link to={wallet.detailPath}>Manage {wallet.label}</Link>
-            </Button>
+            {wallet.key === "pairgate" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => setActiveTab("settings")}
+              >
+                Update PairGate balance
+              </Button>
+            ) : (
+              <Button asChild variant="outline" size="sm" className="w-full">
+                <Link to={wallet.detailPath}>Manage {wallet.label}</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       ))}
@@ -1204,7 +1843,11 @@ export default function Treasury() {
             <CardTitle className="flex items-center gap-2">
               <History className="h-5 w-5" /> Vendor Transactions
             </CardTitle>
-            <CardDescription>Wallet ledger and platform purchases per vendor</CardDescription>
+            <CardDescription>
+              {vendorTransactionSource === "platform_purchases"
+                ? "Showing NetPay purchases tagged to this provider"
+                : "Provider wallet activity; platform purchase records are used when wallet history is empty"}
+            </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -1244,7 +1887,9 @@ export default function Treasury() {
                 to={
                   selectedVendor === "flutterwave"
                     ? "/flutterwave"
-                    : vendors.find((w) => w.key === selectedVendor)?.detailPath || "/treasury"
+                    : selectedVendor === "pairgate"
+                      ? "/betting"
+                      : vendors.find((w) => w.key === selectedVendor)?.detailPath || "/treasury"
                 }
               >
                 Open {VENDOR_LABELS[selectedVendor]} <ArrowUpRight className="h-3 w-3 ml-1" />
@@ -1260,16 +1905,22 @@ export default function Treasury() {
             <Input
               placeholder="Search reference, user, service..."
               value={vendorSearchQuery}
-              onChange={(e) => setVendorSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setVendorSearchQuery(e.target.value);
+                setVendorPage(1);
+              }}
               className="pl-10"
             />
           </div>
-          {selectedVendor !== "plustive" && selectedVendor !== "flutterwave" && (
+          {selectedVendor !== "plustive" && selectedVendor !== "pairgate" && selectedVendor !== "flutterwave" && (
             <div className="flex gap-2 max-w-md">
               <Input
                 placeholder="Search by transaction ID..."
                 value={vendorTransIdSearch}
-                onChange={(e) => setVendorTransIdSearch(e.target.value)}
+                onChange={(e) => {
+                  setVendorTransIdSearch(e.target.value);
+                  setVendorPage(1);
+                }}
                 onKeyDown={(e) => e.key === "Enter" && void fetchVendorTransactions()}
               />
               <Button variant="outline" size="icon" onClick={() => void fetchVendorTransactions()}>
@@ -1277,7 +1928,13 @@ export default function Treasury() {
               </Button>
             </div>
           )}
-          <Select value={vendorStatusFilter} onValueChange={setVendorStatusFilter}>
+          <Select
+            value={vendorStatusFilter}
+            onValueChange={(value) => {
+              setVendorStatusFilter(value);
+              setVendorPage(1);
+            }}
+          >
             <SelectTrigger className="w-[160px]">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -1290,8 +1947,14 @@ export default function Treasury() {
               <SelectItem value="failed">Failed</SelectItem>
             </SelectContent>
           </Select>
-          {selectedVendor === "plustive" && (
-            <Select value={vendorServiceFilter} onValueChange={setVendorServiceFilter}>
+          {(selectedVendor === "plustive" || selectedVendor === "pairgate") && (
+            <Select
+              value={vendorServiceFilter}
+              onValueChange={(value) => {
+                setVendorServiceFilter(value);
+                setVendorPage(1);
+              }}
+            >
               <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="Service" />
               </SelectTrigger>
@@ -1306,6 +1969,15 @@ export default function Treasury() {
             </Select>
           )}
         </div>
+
+        {vendorTransactionError && (
+          <Alert variant="destructive" className="mb-4">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>
+              Could not load {VENDOR_LABELS[selectedVendor]} transactions: {vendorTransactionError}
+            </AlertDescription>
+          </Alert>
+        )}
 
         <div className="rounded-md border overflow-x-auto">
           <Table>
@@ -1329,6 +2001,12 @@ export default function Treasury() {
                     Loading vendor transactions...
                   </TableCell>
                 </TableRow>
+              ) : vendorTransactionError ? (
+                <TableRow>
+                  <TableCell colSpan={vendorTableColSpan} className="text-center py-8 text-destructive">
+                    Transaction history is unavailable. Use Refresh to try again.
+                  </TableCell>
+                </TableRow>
               ) : filteredVendorTransactions.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={vendorTableColSpan} className="text-center py-8 text-muted-foreground">
@@ -1336,7 +2014,7 @@ export default function Treasury() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredVendorTransactions.map((txn) => {
+                visibleVendorTransactions.map((txn) => {
                   const isDebit = txn.type === "debit";
                   return (
                     <TableRow key={`${txn.vendor}-${txn.id}`}>
@@ -1393,25 +2071,47 @@ export default function Treasury() {
           </Table>
         </div>
 
-        {selectedVendor !== "plustive" && selectedVendor !== "flutterwave" && !vendorTransIdSearch && (
-          <div className="flex items-center justify-between mt-4">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setVendorPage((p) => Math.max(1, p - 1))}
-              disabled={vendorPage === 1 || loadingVendorTransactions}
-            >
-              Previous
-            </Button>
-            <span className="text-sm text-muted-foreground">Page {vendorPage}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setVendorPage((p) => p + 1)}
-              disabled={vendorTransactions.length < 15 || loadingVendorTransactions}
-            >
-              Next
-            </Button>
+        {vendorTransactions.length > 0 && !vendorTransIdSearch && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {serverPaginatedVendorHistory
+                ? `Page ${vendorPage} of 10`
+                : `Showing ${(vendorPage - 1) * vendorTransactionsPerPage + 1}–${Math.min(
+                    vendorPage * vendorTransactionsPerPage,
+                    filteredVendorTransactions.length,
+                  )} of ${filteredVendorTransactions.length}`}
+            </p>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setVendorPage((page) => Math.max(1, page - 1))}
+                disabled={vendorPage === 1 || loadingVendorTransactions}
+              >
+                Previous
+              </Button>
+              {Array.from({ length: vendorTotalPages }, (_, index) => index + 1).map((page) => (
+                <Button
+                  key={page}
+                  variant={vendorPage === page ? "default" : "outline"}
+                  size="sm"
+                  className="h-9 min-w-9 px-2"
+                  onClick={() => setVendorPage(page)}
+                  disabled={loadingVendorTransactions}
+                  aria-current={vendorPage === page ? "page" : undefined}
+                >
+                  {page}
+                </Button>
+              ))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setVendorPage((page) => Math.min(vendorTotalPages, page + 1))}
+                disabled={vendorPage >= vendorTotalPages || loadingVendorTransactions}
+              >
+                Next
+              </Button>
+            </div>
           </div>
         )}
       </CardContent>
@@ -1429,7 +2129,7 @@ export default function Treasury() {
               <div className="flex-1">
                 <h1 className="text-2xl font-bold">Treasury Management</h1>
                 <p className="text-sm text-muted-foreground">
-                  Real-time floats, liquidity, and vendor monitoring. Vending providers stay on each service page.
+                  Real-time floats, liquidity, and vendor monitoring.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1443,17 +2143,6 @@ export default function Treasury() {
           </header>
 
           <div className="p-6 space-y-6">
-            {alerts.length > 0 && (
-              <div className="space-y-2">
-                {alerts.slice(0, 6).map((alert, index) => (
-                  <Alert key={`${alert.code}-${index}`} variant={alert.severity === "critical" ? "destructive" : "default"}>
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertDescription>{alert.message}</AlertDescription>
-                  </Alert>
-                ))}
-              </div>
-            )}
-
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
               <TabsList>
                 <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -1464,89 +2153,7 @@ export default function Treasury() {
               </TabsList>
 
               <TabsContent value="overview" className="space-y-6">
-                {!loading && metrics && !metrics.ledger_summary_available && (
-                  <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertDescription>
-                      Ledger summary unavailable — showing profile cache totals. Open{" "}
-                      <Link to="/ledger" className="underline font-medium">
-                        Ledger
-                      </Link>{" "}
-                      or redeploy <code className="text-xs">get-ledger-summary</code>.
-                    </AlertDescription>
-                  </Alert>
-                )}
-
                 {overviewCards}
-
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Card>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-base">Quick Actions</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      <Button asChild variant="outline" size="sm" className="w-full justify-start gap-2">
-                        <Link to="/wallets">
-                          <Wallet className="h-4 w-4" /> Manage user wallets
-                        </Link>
-                      </Button>
-                      <Button asChild variant="outline" size="sm" className="w-full justify-start gap-2">
-                        <Link to="/users">
-                          <Users className="h-4 w-4" /> All users
-                        </Link>
-                      </Button>
-                      <Button asChild variant="outline" size="sm" className="w-full justify-start gap-2">
-                        <Link to="/transactions">
-                          <CreditCard className="h-4 w-4" /> All transactions
-                        </Link>
-                      </Button>
-                      <Button asChild variant="outline" size="sm" className="w-full justify-start gap-2">
-                        <Link to="/platform-revenue">
-                          <TrendingUp className="h-4 w-4" /> Platform revenue
-                        </Link>
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="md:col-span-2">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-base">Active Vending Providers</CardTitle>
-                      <CardDescription>
-                        Read-only summary. Change providers on each service management page.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                        {(Object.keys(SERVICE_LABELS) as ServiceKey[]).map((service) => (
-                          <Link
-                            key={service}
-                            to={SERVICE_ADMIN_PATHS[service]}
-                            className="rounded-lg border p-3 hover:bg-muted/50 transition-colors"
-                          >
-                            <p className="text-xs text-muted-foreground">{SERVICE_LABELS[service]}</p>
-                            <p className="font-semibold text-sm mt-1">
-                              {service === "betting" && formatVendorLabel(vendingProviders[service]) === "—"
-                                ? "Betting"
-                                : formatVendorLabel(vendingProviders[service])}
-                            </p>
-                            <p className="text-[11px] text-primary mt-1 inline-flex items-center gap-1">
-                              Manage <ArrowUpRight className="h-3 w-3" />
-                            </p>
-                          </Link>
-                        ))}
-                        <Link to="/education" className="rounded-lg border p-3 hover:bg-muted/50 transition-colors">
-                          <p className="text-xs text-muted-foreground">Education</p>
-                          <p className="font-semibold text-sm mt-1">Manage on page</p>
-                          <p className="text-[11px] text-primary mt-1 inline-flex items-center gap-1">
-                            Manage <ArrowUpRight className="h-3 w-3" />
-                          </p>
-                        </Link>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                {vendorWalletGrid}
               </TabsContent>
 
               <TabsContent value="vendors" className="space-y-6">
@@ -1554,7 +2161,8 @@ export default function Treasury() {
                   <CardHeader>
                     <CardTitle>Balances</CardTitle>
                     <CardDescription>
-                      Flutterwave is bank/gateway. SMEPLUG, Plustive Impact, and MobileNig are vendor float.
+                      Flutterwave is bank/gateway. SMEPLUG, Plustive Impact, and MobileNig balances sync automatically;
+                      PairGate wallet balance is manually maintained.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>{vendorWalletGrid}</CardContent>
@@ -1571,9 +2179,26 @@ export default function Treasury() {
                     </CardTitle>
                     <CardDescription>
                       Vendor balance alerts and liquidity coverage bands. Bank/gateway source is Flutterwave API.
+                      PairGate wallet balance is entered manually and included in treasury liquidity.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-6 max-w-2xl">
+                    <div className="space-y-2">
+                      <Label htmlFor="pairgate-wallet-balance">PairGate wallet balance (₦)</Label>
+                      <Input
+                        id="pairgate-wallet-balance"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={pairgateBalanceInput}
+                        onChange={(event) => setPairgateBalanceInput(event.target.value)}
+                        placeholder="Enter current PairGate balance"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Enter the available balance shown in PairGate, not the value of completed transactions.
+                        Leave blank to exclude PairGate from treasury assets and liquidity.
+                      </p>
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor="low-balance-threshold">Vendor low balance (₦)</Label>
