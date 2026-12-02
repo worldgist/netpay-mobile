@@ -237,7 +237,7 @@ export default function SignupScreen() {
             first_name: trimmedFirstName,
             last_name: trimmedLastName,
             phone: sanitizedPhone || null,
-            referral_code: trimmedReferral || null,
+            referral_code_used: trimmedReferral || null,
           },
         },
       }));
@@ -251,7 +251,7 @@ export default function SignupScreen() {
               first_name: trimmedFirstName,
               last_name: trimmedLastName,
               phone: sanitizedPhone || null,
-              referral_code: trimmedReferral || null,
+              referral_code_used: trimmedReferral || null,
             },
           },
         }));
@@ -260,12 +260,6 @@ export default function SignupScreen() {
       if (signUpError) {
         setLoading(false);
         Alert.alert('Sign Up Failed', signUpError.message || 'We could not create your account.');
-        return;
-      }
-
-      if (signUpData?.session) {
-        setLoading(false);
-        router.replace('/setup-pin');
         return;
       }
 
@@ -295,7 +289,7 @@ export default function SignupScreen() {
 
       const createdUserId = signUpData?.user?.id || null;
 
-      if (trimmedReferral && createdUserId) {
+      if (trimmedReferral && createdUserId && signUpData?.session) {
         try {
           const { data: referralResponse, error: referralError } = await supabase.functions.invoke(
             'apply-referral-code',
@@ -320,6 +314,12 @@ export default function SignupScreen() {
           console.error('Failed to apply referral code:', referralException);
           Alert.alert('Referral Code', 'Unable to apply referral code. Please try again later.');
         }
+      }
+
+      if (signUpData?.session) {
+        setLoading(false);
+        router.replace('/setup-pin');
+        return;
       }
 
       setLoading(false);
@@ -737,4 +737,3 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
 });
-

@@ -62,9 +62,7 @@ export async function ensureProfileExists(
       referral_code:
         overrides?.referral_code !== undefined
           ? overrides.referral_code
-          : typeof user.user_metadata?.referral_code === "string"
-            ? user.user_metadata.referral_code
-            : null,
+          : `REF-${user.id.slice(0, 8).toUpperCase()}`,
     };
 
       const { data: inserted, error: upsertError } = await supabase

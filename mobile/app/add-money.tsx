@@ -11,6 +11,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   Text,
+  Modal,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -30,6 +31,7 @@ const FLUTTERWAVE_PROVIDER = 'flutterwave';
 const VA_CACHE_PREFIX = '@netpay_flw_va_';
 const FUNDING_SYNC_INTERVAL_MS = 5_000;
 const BALANCE_POLL_INTERVAL_MS = 5_000;
+const FUNDING_SUCCESS_MODAL_DURATION_MS = 2_500;
 
 interface VirtualAccount {
   account_number: string;
@@ -53,25 +55,15 @@ function getBankInitials(bankName: string) {
   return `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase();
 }
 
-async function readCachedVirtualAccount(userId: string): Promise<VirtualAccount | null> {
+async function clearCachedVirtualAccounts() {
   try {
-    const raw = await AsyncStorage.getItem(`${VA_CACHE_PREFIX}${userId}`);
-    return raw ? (JSON.parse(raw) as VirtualAccount) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function writeCachedVirtualAccount(userId: string, account: VirtualAccount | null) {
-  try {
-    const key = `${VA_CACHE_PREFIX}${userId}`;
-    if (account) {
-      await AsyncStorage.setItem(key, JSON.stringify(account));
-    } else {
-      await AsyncStorage.removeItem(key);
+    const keys = await AsyncStorage.getAllKeys();
+    const accountCacheKeys = keys.filter((key) => key.startsWith(VA_CACHE_PREFIX));
+    if (accountCacheKeys.length > 0) {
+      await AsyncStorage.multiRemove(accountCacheKeys);
     }
-  } catch {
-    // Non-critical cache write
+  } catch (error) {
+    console.warn('Failed to remove cached virtual accounts:', error);
   }
 }
 
@@ -81,14 +73,31 @@ export default function AddMoneyScreen() {
   const isMounted = useRef(true);
   const syncInFlightRef = useRef(false);
   const fundingHandledRef = useRef(false);
+  const successNavigationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { refresh: refreshTransactions } = useTransactions();
+  const [showFundingSuccessModal, setShowFundingSuccessModal] = useState(false);
+
+  const handleContinueToWallet = useCallback(() => {
+    if (successNavigationTimerRef.current) {
+      clearTimeout(successNavigationTimerRef.current);
+      successNavigationTimerRef.current = null;
+    }
+    setShowFundingSuccessModal(false);
+    router.replace('/(tabs)');
+  }, [router]);
 
   const handleFundingConfirmed = useCallback(async () => {
     if (fundingHandledRef.current) return;
     fundingHandledRef.current = true;
     await refreshTransactions();
-    router.replace('/(tabs)');
-  }, [refreshTransactions, router]);
+    if (isMounted.current) {
+      setShowFundingSuccessModal(true);
+      successNavigationTimerRef.current = setTimeout(
+        handleContinueToWallet,
+        FUNDING_SUCCESS_MODAL_DURATION_MS,
+      );
+    }
+  }, [handleContinueToWallet, refreshTransactions]);
 
   const { balance: walletBalance, refreshBalance } = useWalletBalance({
     refreshOnFocus: true,
@@ -102,6 +111,8 @@ export default function AddMoneyScreen() {
 
   const [virtualAccount, setVirtualAccount] = useState<VirtualAccount | null>(null);
   const [virtualAccounts, setVirtualAccounts] = useState<VirtualAccount[]>([]);
+  const [isLoadingAccount, setIsLoadingAccount] = useState(true);
+  const [accountLoadError, setAccountLoadError] = useState<string | null>(null);
   const [identityType, setIdentityType] = useState<IdentityType>('nin');
   const [identityNumber, setIdentityNumber] = useState('');
   const [hasFlutterwaveAccount, setHasFlutterwaveAccount] = useState(false);
@@ -119,6 +130,10 @@ export default function AddMoneyScreen() {
     return () => {
       isMounted.current = false;
       fundingHandledRef.current = false;
+      if (successNavigationTimerRef.current) {
+        clearTimeout(successNavigationTimerRef.current);
+        successNavigationTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -185,6 +200,10 @@ export default function AddMoneyScreen() {
         if (isMounted.current && isRefresh) {
           setRefreshing(true);
         }
+        if (isMounted.current && !virtualAccount) {
+          setIsLoadingAccount(true);
+          setAccountLoadError(null);
+        }
 
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
@@ -201,17 +220,11 @@ export default function AddMoneyScreen() {
           .eq('user_id', session.user.id)
           .order('updated_at', { ascending: false });
 
-        const { data: ninData } = await supabase
-          .from('user_nin')
-          .select('nin')
-          .eq('user_id', session.user.id)
-          .maybeSingle();
-
         if (accountError && accountError.code !== 'PGRST116') {
           throw accountError;
         }
 
-        const accounts = ((accountRows || []) as Array<VirtualAccount & { provider?: string | null; updated_at?: string }>)
+        const accounts = ((accountRows || []) as (VirtualAccount & { provider?: string | null; updated_at?: string })[])
           .filter((row) => String(row.account_number || '').replace(/\D/g, '').length >= 10)
           .sort((a, b) => {
             const aFlutterwave = String(a.provider || '').toLowerCase() === FLUTTERWAVE_PROVIDER ? 0 : 1;
@@ -231,26 +244,35 @@ export default function AddMoneyScreen() {
         );
 
         if (isMounted.current) {
-          setSavedNin(ninData?.nin || null);
+          setAccountLoadError(null);
           setHasFlutterwaveAccount(hasSavedFlutterwaveAccount);
           setVirtualAccounts(accounts);
-          if (accounts.length > 0) {
-            setVirtualAccount(accounts[0]);
-            await writeCachedVirtualAccount(session.user.id, accounts[0]);
-          } else {
-            setVirtualAccount(null);
-            await writeCachedVirtualAccount(session.user.id, null);
-          }
+          setVirtualAccount(accounts[0] || null);
+        }
+
+        const { data: ninData, error: ninError } = await supabase
+          .from('user_nin')
+          .select('nin')
+          .eq('user_id', session.user.id)
+          .maybeSingle();
+        if (ninError) {
+          console.warn('Failed to load saved NIN:', ninError);
+        } else if (isMounted.current) {
+          setSavedNin(ninData?.nin || null);
         }
       } catch (err) {
         console.error('Failed to load virtual account:', err);
+        if (isMounted.current) {
+          setAccountLoadError('Unable to load your funding account. Please try again.');
+        }
       } finally {
         if (isMounted.current) {
           setRefreshing(false);
+          setIsLoadingAccount(false);
         }
       }
     },
-    [router],
+    [router, virtualAccount],
   );
 
   useFocusEffect(
@@ -258,20 +280,12 @@ export default function AddMoneyScreen() {
       fundingHandledRef.current = false;
 
       void (async () => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const userId = sessionData.session?.user.id;
+        void clearCachedVirtualAccounts();
 
-        if (userId) {
-          const cachedAccount = await readCachedVirtualAccount(userId);
-          if (cachedAccount?.account_number) {
-            setVirtualAccount(cachedAccount);
-            setVirtualAccounts((current) => (current.length > 0 ? current : [cachedAccount]));
-            if (String(cachedAccount.bank_code || '').toUpperCase() === FLUTTERWAVE_BANK_CODE) {
-              setHasFlutterwaveAccount(true);
-            }
-          }
+        if (isMounted.current) {
+          setIsLoadingAccount(true);
+          setAccountLoadError(null);
         }
-
         void refreshBalance();
         void fetchVirtualAccount();
       })();
@@ -389,7 +403,6 @@ export default function AddMoneyScreen() {
           );
           return [accountDetails, ...withoutPreviousFlutterwave];
         });
-        await writeCachedVirtualAccount(userId, accountDetails);
         setIdentityNumber('');
         setHasFlutterwaveAccount(true);
         if (identityType === 'nin') {
@@ -413,25 +426,10 @@ export default function AddMoneyScreen() {
 
   const handleCheckBalance = async () => {
     if (syncInFlightRef.current) {
-      router.replace('/(tabs)');
       return;
     }
 
-    setIsCheckingBalance(true);
-    try {
-      try {
-        await syncFlutterwaveFunding();
-      } catch (err) {
-        console.warn('Flutterwave funding sync failed:', err);
-      }
-      await refreshBalance();
-      await refreshTransactions();
-    } finally {
-      if (isMounted.current) {
-        setIsCheckingBalance(false);
-      }
-      router.replace('/(tabs)');
-    }
+    await runFundingSync({ manual: true });
   };
 
   const renderVirtualAccountCard = (account: VirtualAccount) => {
@@ -653,6 +651,23 @@ export default function AddMoneyScreen() {
   const accountsToShow = virtualAccounts.length > 0 ? virtualAccounts : virtualAccount ? [virtualAccount] : [];
 
   const renderVirtualAccountScreen = () => (
+    !hasVirtualAccount && isLoadingAccount ? (
+      <View style={styles.accountLoadingCard}>
+        <ActivityIndicator size="large" color="#FF7F00" />
+        <ThemedText style={styles.accountLoadingText}>Loading your funding account…</ThemedText>
+      </View>
+    ) : !hasVirtualAccount && accountLoadError ? (
+      <View style={styles.accountLoadingCard}>
+        <MaterialIcons name="error-outline" size={28} color="#D92D20" />
+        <ThemedText style={styles.accountLoadErrorText}>{accountLoadError}</ThemedText>
+        <TouchableOpacity
+          style={styles.retryAccountButton}
+          onPress={() => void fetchVirtualAccount(true)}
+          activeOpacity={0.85}>
+          <ThemedText style={styles.retryAccountButtonText}>Try again</ThemedText>
+        </TouchableOpacity>
+      </View>
+    ) : (
     <>
       {hasVirtualAccount && hasFlutterwaveAccount ? (
         <>
@@ -705,6 +720,7 @@ export default function AddMoneyScreen() {
 
       {renderHowItWorks()}
     </>
+    )
   );
 
   return (
@@ -747,6 +763,29 @@ export default function AddMoneyScreen() {
           {renderVirtualAccountScreen()}
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        visible={showFundingSuccessModal}
+        transparent
+        animationType="fade"
+        onRequestClose={handleContinueToWallet}>
+        <View style={styles.fundingSuccessOverlay}>
+          <View style={styles.fundingSuccessModal}>
+            <View style={styles.fundingSuccessIcon}>
+              <MaterialIcons name="check" size={34} color="#fff" />
+            </View>
+            <ThemedText style={styles.fundingSuccessTitle}>Wallet funded successfully</ThemedText>
+            <ThemedText style={styles.fundingSuccessMessage}>
+              Your transfer has been confirmed and your wallet balance has been updated.
+            </ThemedText>
+            <TouchableOpacity
+              style={styles.fundingSuccessButton}
+              onPress={handleContinueToWallet}
+              activeOpacity={0.85}>
+              <ThemedText style={styles.fundingSuccessButtonText}>Go to dashboard</ThemedText>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ThemedView>
   );
 }
@@ -791,6 +830,86 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 8,
     flexGrow: 1,
+  },
+  accountLoadingCard: {
+    minHeight: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 24,
+    backgroundColor: '#fff',
+    borderRadius: 16,
+  },
+  accountLoadingText: {
+    color: '#667085',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  accountLoadErrorText: {
+    color: '#B42318',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  retryAccountButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#FF7F00',
+  },
+  retryAccountButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+  },
+  fundingSuccessOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: 'rgba(16, 24, 40, 0.55)',
+  },
+  fundingSuccessModal: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'center',
+    padding: 24,
+    borderRadius: 20,
+    backgroundColor: '#fff',
+  },
+  fundingSuccessIcon: {
+    width: 64,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    borderRadius: 32,
+    backgroundColor: '#22A957',
+  },
+  fundingSuccessTitle: {
+    marginBottom: 8,
+    color: '#101828',
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  fundingSuccessMessage: {
+    marginBottom: 20,
+    color: '#667085',
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
+  fundingSuccessButton: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: 10,
+    backgroundColor: '#FF7F00',
+  },
+  fundingSuccessButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
   },
   accountReadyHeader: {
     alignItems: 'center',

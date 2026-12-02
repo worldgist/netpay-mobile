@@ -65,6 +65,23 @@ serve(async (req) => {
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const authorization = req.headers.get("Authorization");
+    const accessToken = authorization?.replace(/^Bearer\s+/i, "");
+
+    if (!accessToken) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Authentication is required" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const { data: authenticatedUser, error: authError } = await supabase.auth.getUser(accessToken);
+    if (authError || !authenticatedUser.user || authenticatedUser.user.id !== referredUserId) {
+      return new Response(
+        JSON.stringify({ success: false, error: "You can only apply a referral to your own account" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
     const normalizedCode = referralCodeRaw.toUpperCase();
 
@@ -92,26 +109,31 @@ serve(async (req) => {
       );
     }
 
-    let finalReferralCode = normalizedCode;
-
-    // Attempt insert with original code first
-    let insertResult = await supabase
+    const { data: existingReferrals, error: existingReferralError } = await supabase
       .from("referrals")
-      .insert({
-        referrer_id: referrerId,
-        referred_id: referredUserId,
-        referral_code: finalReferralCode,
-        referred_email: referredEmail || null,
-        referred_phone: referredPhone,
-        status: "pending",
-      })
-      .select("id")
-      .maybeSingle();
+      .select("id, referrer_id, referral_code, referrer_reward_paid")
+      .eq("referred_id", referredUserId)
+      .order("created_at", { ascending: true });
 
-    if (insertResult.error && insertResult.error.code === "23505") {
-      // Duplicate referral code, append unique suffix but keep original code as prefix
-      finalReferralCode = `${normalizedCode}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-      insertResult = await supabase
+    if (existingReferralError) {
+      throw new Error("Unable to check whether this signup was already referred");
+    }
+
+    if (existingReferrals?.some((existing) => existing.referrer_id !== referrerId)) {
+      return new Response(
+        JSON.stringify({ success: false, error: "This account already has a referral code applied" }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const existingReferral = existingReferrals?.find((existing) => existing.referrer_reward_paid)
+      ?? existingReferrals?.[0]
+      ?? null;
+    let referral = existingReferral;
+    let finalReferralCode = existingReferral?.referral_code ?? normalizedCode;
+
+    if (!referral) {
+      let insertResult = await supabase
         .from("referrals")
         .insert({
           referrer_id: referrerId,
@@ -121,45 +143,61 @@ serve(async (req) => {
           referred_phone: referredPhone,
           status: "pending",
         })
-        .select("id")
+        .select("id, referrer_id, referral_code, referrer_reward_paid")
         .maybeSingle();
+
+      if (insertResult.error?.code === "23505") {
+        finalReferralCode = `${normalizedCode}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        insertResult = await supabase
+          .from("referrals")
+          .insert({
+            referrer_id: referrerId,
+            referred_id: referredUserId,
+            referral_code: finalReferralCode,
+            referred_email: referredEmail || null,
+            referred_phone: referredPhone,
+            status: "pending",
+          })
+          .select("id, referrer_id, referral_code, referrer_reward_paid")
+          .maybeSingle();
+      }
+
+      if (insertResult.error) {
+        console.error("Error inserting referral record:", insertResult.error);
+        throw new Error(insertResult.error.message || "Failed to record referral");
+      }
+
+      referral = insertResult.data;
+      if (!referral) {
+        throw new Error("Referral record was not created");
+      }
     }
 
-    if (insertResult.error) {
-      console.error("Error inserting referral record:", insertResult.error);
-      throw new Error(insertResult.error.message || "Failed to record referral");
-    }
-
-    const insertedReferralId = (insertResult.data as { id: string } | null)?.id;
     const rewardAmountSetting = Number(Deno.env.get("REFERRAL_REWARD_AMOUNT") ?? "200");
     const rewardAmount = Number.isFinite(rewardAmountSetting) ? rewardAmountSetting : 200;
 
-    if (insertedReferralId) {
-      try {
-        await creditUserWallet({
-          supabase,
-          userId: referrerId,
-          amount: rewardAmount,
-          transactionType: "credit",
-          description: `Referral bonus for code: ${normalizedCode}`,
-          reference: `REF_BONUS_${finalReferralCode}`,
-        });
+    if (!referral.referrer_reward_paid) {
+      await creditUserWallet({
+        supabase,
+        userId: referrerId,
+        amount: rewardAmount,
+        transactionType: "credit",
+        description: `Referral bonus for code: ${normalizedCode}`,
+        reference: `REF_BONUS_${finalReferralCode}`,
+      });
 
-        const { error: referralUpdateError } = await supabase
-          .from("referrals")
-          .update({
-            reward_amount: rewardAmount,
-            referrer_reward_paid: true,
-            status: "completed",
-            completed_at: new Date().toISOString(),
-          })
-          .eq("id", insertedReferralId);
+      const { error: referralUpdateError } = await supabase
+        .from("referrals")
+        .update({
+          reward_amount: rewardAmount,
+          referrer_reward_paid: true,
+          status: "completed",
+          completed_at: new Date().toISOString(),
+        })
+        .eq("id", referral.id);
 
-        if (referralUpdateError) {
-          throw referralUpdateError;
-        }
-      } catch (rewardError) {
-        console.error("Failed to credit referrer:", rewardError);
+      if (referralUpdateError) {
+        throw new Error("Referral bonus was recorded, but the referral status could not be updated");
       }
     }
 
@@ -182,6 +220,8 @@ serve(async (req) => {
         data: {
           referrer_id: referrerId,
           referral_code: finalReferralCode,
+          already_applied: Boolean(existingReferral),
+          reward_amount: rewardAmount,
         },
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },

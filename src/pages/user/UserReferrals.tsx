@@ -16,7 +16,7 @@ interface Referral {
   referral_code: string;
   status: string;
   reward_amount: number;
-  reward_paid: boolean;
+  referrer_reward_paid: boolean;
   referred_email: string | null;
   created_at: string;
   completed_at: string | null;
@@ -63,21 +63,9 @@ export default function UserReferrals() {
 
   const fetchReferralData = async (userId: string) => {
     try {
-      // Fetch user's referral code from profile
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("id, referral_code")
-        .eq("id", userId)
-        .single();
-
-      if (profile) {
-        // Use existing referral code or generate one from user ID
-        const code = profile.referral_code || `REF-${userId.slice(0, 8).toUpperCase()}`;
-        setReferralCode(code);
-        // Set referral link
-        const link = authRedirectUrls.signupWithReferral(code);
-        setReferralLink(link);
-      }
+      const code = `REF-${userId.slice(0, 8).toUpperCase()}`;
+      setReferralCode(code);
+      setReferralLink(authRedirectUrls.signupWithReferral(code));
 
       // Fetch user's referrals
       const { data: referralData, error } = await supabase
@@ -133,7 +121,7 @@ export default function UserReferrals() {
     const link = referralLink || authRedirectUrls.signupWithReferral(referralCode);
     const shareData = {
       title: 'Join NetPay',
-      text: `Join NetPay using my referral code ${referralCode} and earn rewards! Sign up now: ${link}`,
+      text: `Join NetPay using my referral code ${referralCode} and earn rewards! Sign up now:`,
       url: link,
     };
 

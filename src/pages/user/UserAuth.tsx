@@ -226,7 +226,7 @@ export default function UserAuth() {
             first_name: firstName,
             last_name: lastName,
             phone: sanitizedPhone,
-            referral_code: referralCode || null,
+            referral_code_used: referralCode || null,
           },
         },
       });
@@ -249,14 +249,13 @@ export default function UserAuth() {
           phone: sanitizedPhone || null,
           balance: 0,
           status: 'active',
-          referral_code: referralCode || null,
           biometric_enabled: false,
           pin_enabled: false,
         });
 
         // Apply referral code if provided
         const trimmedReferralCode = referralCode?.trim();
-        if (trimmedReferralCode && signUpData.user.id) {
+        if (trimmedReferralCode && signUpData.user.id && signUpData.session) {
           try {
             const { data: referralResponse, error: referralError } = await supabase.functions.invoke(
               'apply-referral-code',

@@ -6,7 +6,9 @@ export function isInvalidSmartCardError(
   errorType?: string | null,
 ): boolean {
   const type = (errorType || '').toLowerCase();
-  if (type === 'invalid_card') return true;
+  if (['invalid_card', 'invalid_customer', 'customer_not_found', 'verification_failed'].includes(type)) {
+    return true;
+  }
 
   if (!errorMessage) return false;
   const lower = errorMessage.toLowerCase();
@@ -21,6 +23,9 @@ export function isInvalidSmartCardError(
     lower.includes('wrong') ||
     lower.includes('incorrect') ||
     lower.includes('does not exist') ||
+    lower.includes('not associated') ||
+    lower.includes('not registered') ||
+    lower.includes('no matching customer') ||
     lower.includes('unable to verify') ||
     lower.includes('verification failed')
   );
@@ -62,7 +67,14 @@ export function sanitizeSmartCardErrorMessage(raw?: string | null): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!text || text.startsWith('{') || text.toLowerCase().includes('status:')) {
+  const lowerText = text.toLowerCase();
+  if (
+    !text ||
+    text.startsWith('{') ||
+    lowerText.includes('status:') ||
+    lowerText === 'verification failed' ||
+    lowerText === 'customer verification failed'
+  ) {
     return WRONG_SMART_CARD_DEFAULT_MESSAGE;
   }
 

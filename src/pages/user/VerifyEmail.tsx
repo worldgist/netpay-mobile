@@ -7,6 +7,30 @@ import { Loader2, Mail, ArrowLeft } from "lucide-react";
 
 const CODE_LENGTH = 6;
 
+async function applySignupReferral(user: {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}) {
+  const referralCode = user.user_metadata?.referral_code_used;
+  if (typeof referralCode !== "string" || !referralCode.trim()) return;
+
+  const { data, error } = await supabase.functions.invoke("apply-referral-code", {
+    body: {
+      referral_code: referralCode.trim(),
+      referred_user_id: user.id,
+      referred_email: user.email ?? null,
+      referred_phone:
+        typeof user.user_metadata?.phone === "string" ? user.user_metadata.phone : null,
+    },
+  });
+
+  if (error || data?.success === false) {
+    console.error("Unable to apply referral after email verification:", error ?? data);
+    toast.error("Email verified, but your referral could not be applied. Please contact support.");
+  }
+}
+
 export default function VerifyEmail() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -28,6 +52,7 @@ export default function VerifyEmail() {
     const checkAuth = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
+        await applySignupReferral(session.user);
         navigate("/user/setup-pin");
       }
     };
@@ -92,10 +117,12 @@ export default function VerifyEmail() {
         if (signupError) throw signupError;
         
         if (signupData.session) {
+          await applySignupReferral(signupData.session.user);
           toast.success("Email verified successfully!");
           navigate("/user/setup-pin");
         }
       } else if (data.session) {
+        await applySignupReferral(data.session.user);
         toast.success("Email verified successfully!");
         navigate("/user/setup-pin");
       }

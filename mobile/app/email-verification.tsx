@@ -28,6 +28,29 @@ const CODE_LENGTH = EMAIL_VERIFICATION_CODE_LENGTH;
 
 type ResendModalState = 'confirm' | 'loading' | 'success' | 'error';
 
+async function applyVerifiedUserReferral(user: {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}): Promise<void> {
+  const referralCode = user.user_metadata?.referral_code_used;
+  if (typeof referralCode !== 'string' || !referralCode.trim()) return;
+
+  const { data, error } = await supabase.functions.invoke('apply-referral-code', {
+    body: {
+      referral_code: referralCode.trim(),
+      referred_user_id: user.id,
+      referred_email: user.email ?? null,
+      referred_phone:
+        typeof user.user_metadata?.phone === 'string' ? user.user_metadata.phone : null,
+    },
+  });
+  if (error || data?.success === false) {
+    console.error('Unable to apply referral after email verification:', error ?? data);
+    Alert.alert('Referral', 'Your account is verified, but the referral could not be applied. Please contact support.');
+  }
+}
+
 export default function EmailVerificationScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -79,6 +102,7 @@ export default function EmailVerificationScreen() {
       setLinkVerifying(false);
 
       if (!error && data.session) {
+        await applyVerifiedUserReferral(data.session.user);
         setShowSuccessModal(true);
         return;
       }
@@ -202,6 +226,8 @@ export default function EmailVerificationScreen() {
         router.replace('/auth/login');
         return;
       }
+
+      await applyVerifiedUserReferral(data.session.user);
 
       setShowSuccessModal(true);
     } catch (err) {

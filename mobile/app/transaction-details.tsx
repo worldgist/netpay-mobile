@@ -1524,7 +1524,7 @@ function TransactionDetailsScreen() {
                 <span class="info-value">${transaction.serviceType}</span>
               </div>
               ` : ''}
-              ${transaction.provider ? `
+              ${transaction.provider && category !== 'betting' ? `
               <div class="info-row">
                 <span class="info-label">Provider</span>
                 <span class="info-value">${transaction.provider}</span>
@@ -1534,10 +1534,6 @@ function TransactionDetailsScreen() {
               <div class="info-row">
                 <span class="info-label">Betting Fee</span>
                 <span class="info-value">${formatCurrency(feeAmount)}</span>
-              </div>
-              <div class="info-row">
-                <span class="info-label">Total Debited</span>
-                <span class="info-value">${formatCurrency(totalDebited)}</span>
               </div>
               ` : ''}
               `}
@@ -1705,7 +1701,6 @@ function TransactionDetailsScreen() {
 
     if (category === 'betting' && feeAmount > 0) {
       lines.splice(2, 0, `Betting Fee: ${formatCurrencyPlain(feeAmount)}`);
-      lines.splice(3, 0, `Total Debited: ${formatCurrencyPlain(totalDebited)}`);
     }
 
     if (category === 'wallet') {
@@ -1758,7 +1753,7 @@ function TransactionDetailsScreen() {
         fileName: `NetPay-Receipt-${safeName}.pdf`,
         rows: [
           { label: 'Service', value: getServiceDisplayTitle(category, transaction) },
-          { label: 'Provider', value: transaction.provider || '' },
+          { label: 'Provider', value: category === 'betting' ? '' : transaction.provider || '' },
           { label: 'Customer name', value: transaction.metadata?.customerName || '' },
           { label: 'Customer address', value: transaction.metadata?.customerAddress || '' },
           { label: 'Meter number', value: transaction.metadata?.meterNumber || '' },
@@ -1775,7 +1770,6 @@ function TransactionDetailsScreen() {
           { label: 'Bank', value: transaction.metadata?.bankName || '' },
           { label: 'Date', value: getTransactionDisplayDateTime(transaction) },
           { label: 'Betting fee', value: category === 'betting' && feeAmount > 0 ? formatCurrencyPlain(feeAmount) : '' },
-          { label: 'Total debited', value: category === 'betting' && feeAmount > 0 ? formatCurrencyPlain(totalDebited) : '' },
           { label: 'Reference', value: transaction.reference || '' },
           { label: 'Transaction ID', value: transaction.id },
         ],
@@ -1815,9 +1809,6 @@ function TransactionDetailsScreen() {
   const recipientDisplay = getRecipientDisplay(transaction, category);
   const transactionIdDisplay = transaction.reference || transaction.id;
   const showRecipient = Boolean(recipientDisplay) && !showFundWalletLogo;
-  const totalDebited = category === 'betting'
-    ? Number(transaction.metadata?.totalDebited) || displayAmount + feeAmount
-    : Number(transaction.metadata?.totalDebited) || displayAmount;
   const showFeeRow = category !== 'airtime' && category !== 'data' && category !== 'betting';
 
   const handleSubmitReport = async () => {
@@ -1958,10 +1949,7 @@ function TransactionDetailsScreen() {
                 value={formatCurrencyPlain(displayAmount)}
               />
               {category === 'betting' && feeAmount > 0 ? (
-                <>
-                  <DetailRow icon="account-balance-wallet" label="Betting Fee" value={formatCurrencyPlain(feeAmount)} />
-                  <DetailRow icon="payments" label="Total Debited" value={formatCurrencyPlain(totalDebited)} />
-                </>
+                <DetailRow icon="account-balance-wallet" label="Betting Fee" value={formatCurrencyPlain(feeAmount)} />
               ) : null}
               {showRecipient ? (
                 <DetailRow

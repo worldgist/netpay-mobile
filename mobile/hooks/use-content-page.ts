@@ -70,16 +70,11 @@ export function useContentPage(pageType: string) {
         const page = (data?.[0] as ContentPage | undefined) ?? null;
         if (cancelled) return;
 
-        // Published CMS content is authoritative, regardless of its length.
-        const local = fallbackPage(pageType);
         if (page) {
           setContent(page);
           setError(null);
-        } else if (local) {
-          setContent(local);
-          setError(null);
         } else {
-          setError(`Content page "${pageType}" not found`);
+          setError(`Published content page "${pageType}" not found`);
           setContent(null);
         }
       } catch (err) {
@@ -99,8 +94,30 @@ export function useContentPage(pageType: string) {
     }
 
     void fetchContent();
+
+    const channel = supabase
+      .channel(`content-page-${pageType}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'content_pages',
+          filter: `page_type=eq.${pageType}`,
+        },
+        () => {
+          void fetchContent();
+        },
+      )
+      .subscribe((status, subscriptionError) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error(`Content page live updates ${status.toLowerCase()}:`, subscriptionError);
+        }
+      });
+
     return () => {
       cancelled = true;
+      void supabase.removeChannel(channel);
     };
   }, [pageType]);
 

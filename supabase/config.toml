@@ -263,7 +263,7 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.apply-referral-code]
-verify_jwt = false
+verify_jwt = true
 
 [functions.fetch-vtpass-data-plans]
 verify_jwt = true

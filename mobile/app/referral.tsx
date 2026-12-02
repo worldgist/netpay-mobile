@@ -234,7 +234,6 @@ const handleShareLink = () => {
   Share.share({
     message,
     title: 'Invite to NetPay',
-    url: referralLink || undefined,
   }).catch((error) => {
     console.error('Failed to share referral link:', error);
     Alert.alert('Referral', 'Unable to share right now. Please try again.');
@@ -789,4 +788,3 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
-

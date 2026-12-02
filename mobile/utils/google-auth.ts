@@ -35,7 +35,7 @@ async function applyPendingReferralIfAny(userId: string, email?: string | null):
   if (!referralCode) return;
 
   try {
-    await supabase.functions.invoke('apply-referral-code', {
+    const { data, error } = await supabase.functions.invoke('apply-referral-code', {
       body: {
         referral_code: referralCode,
         referred_user_id: userId,
@@ -43,10 +43,16 @@ async function applyPendingReferralIfAny(userId: string, email?: string | null):
         referred_phone: null,
       },
     });
+    if (error || data?.success === false) {
+      throw new Error(
+        (data && 'error' in data && typeof data.error === 'string' ? data.error : null) ||
+          error?.message ||
+          'Unable to apply referral code.',
+      );
+    }
+    await SecureStore.deleteItemAsync(PENDING_REFERRAL_KEY);
   } catch (error) {
     console.warn('Failed to apply referral code after Google auth:', error);
-  } finally {
-    await SecureStore.deleteItemAsync(PENDING_REFERRAL_KEY);
   }
 }
 

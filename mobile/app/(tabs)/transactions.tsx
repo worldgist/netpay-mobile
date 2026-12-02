@@ -336,7 +336,7 @@ export default function TransactionsScreen() {
       fileName: `NetPay-Receipt-${safeName}.pdf`,
       rows: [
         { label: 'Service', value: transaction.serviceType || '' },
-        { label: 'Provider', value: transaction.provider || '' },
+        { label: 'Provider', value: transaction.category === 'betting' ? '' : transaction.provider || '' },
         { label: 'Customer name', value: String(extra.customerName || extra.customer_name || '') },
         { label: 'Customer address', value: String(extra.customerAddress || extra.customer_address || '') },
         { label: 'Meter number', value: String(extra.meter_number || '') },
