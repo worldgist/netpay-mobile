@@ -112,6 +112,38 @@ export async function getPairgateBettingProviders(): Promise<PairgateBettingProv
   });
 }
 
+export async function getPairgateWalletBalance(): Promise<number> {
+  const result = await pairgateRequest<unknown>("/wallet/balance");
+  const balanceFields = ["available_balance", "wallet_balance", "balance", "amount"] as const;
+
+  const readBalance = (value: unknown): number | null => {
+    if (typeof value === "number" || typeof value === "string") {
+      const balance = Number(value);
+      return Number.isFinite(balance) && balance >= 0 ? balance : null;
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+    const record = value as Record<string, unknown>;
+    for (const field of balanceFields) {
+      if (record[field] !== undefined && record[field] !== null) {
+        const balance = readBalance(record[field]);
+        if (balance !== null) return balance;
+      }
+    }
+    for (const field of ["data", "wallet", "account"] as const) {
+      const balance = readBalance(record[field]);
+      if (balance !== null) return balance;
+    }
+    return null;
+  };
+
+  const balance = readBalance(result);
+  if (balance === null) {
+    throw new PairgateApiError("PairGate returned an invalid wallet balance response.");
+  }
+  return balance;
+}
+
 export function verifyPairgateBettingCustomer(
   providerId: string,
   customerId: string,

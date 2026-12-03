@@ -8,6 +8,7 @@ import {
 } from "../_shared/admin-auth.ts";
 import { fetchSmeplugWalletBalance } from "../_shared/smeplug-balance.ts";
 import { flutterwaveJson } from "../_shared/flutterwave-http.ts";
+import { getPairgateWalletBalance, PairgateApiError } from "../_shared/pairgate-api.ts";
 
 type VendorKey = "smeplug" | "plustive" | "mobilenig" | "pairgate";
 
@@ -177,7 +178,6 @@ serve(async (req) => {
         "treasury_low_balance_threshold",
         "treasury_liquidity_thresholds",
         "treasury_vendor_thresholds",
-        "treasury_pairgate_wallet_balance",
       ]);
 
     const settingsMap = new Map<string, unknown>();
@@ -372,17 +372,24 @@ serve(async (req) => {
         }
       })(),
       (async () => {
-        const setting = settingsMap.get("treasury_pairgate_wallet_balance");
-        const rawBalance = setting && typeof setting === "object"
-          ? (setting as Record<string, unknown>).balance
-          : null;
-        const configured = rawBalance !== null && rawBalance !== undefined && rawBalance !== "";
-        const amount = configured ? Number(rawBalance) : null;
-        return {
-          key: "pairgate" as const,
-          configured,
-          amount: amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null,
-        };
+        try {
+          const balance = await getPairgateWalletBalance();
+          return { key: "pairgate" as const, configured: true, amount: balance };
+        } catch (error) {
+          const syncError =
+            error instanceof PairgateApiError
+              ? error.httpStatus
+                ? `PairGate API returned HTTP ${error.httpStatus}.`
+                : error.message
+              : "PairGate balance lookup failed; check Edge Function logs.";
+          console.error("PairGate treasury balance lookup failed:", syncError);
+          return {
+            key: "pairgate" as const,
+            configured: !/not configured|missing/i.test(syncError),
+            amount: null as number | null,
+            syncError,
+          };
+        }
       })(),
     ]);
 
@@ -398,13 +405,14 @@ serve(async (req) => {
       role: string;
       detailPath: string;
       estimatedDaysRemaining: number | null;
+      syncError?: string;
     }> = [];
 
     const vendorMeta: Record<VendorKey, { label: string; role: string; detailPath: string }> = {
       smeplug: { label: "SMEPLUG", role: "Airtime & data vending", detailPath: "/smeplug" },
       plustive: { label: "Plustive Impact", role: "Airtime, data, and bill vending", detailPath: "/plustive" },
       mobilenig: { label: "MobileNig", role: "Cable & electricity vending", detailPath: "/mobilenig" },
-      pairgate: { label: "PairGate", role: "Betting wallet float (manual balance)", detailPath: "/betting" },
+      pairgate: { label: "PairGate", role: "Betting wallet float", detailPath: "/betting" },
     };
 
     for (const settled of balanceFetches) {
@@ -442,6 +450,7 @@ serve(async (req) => {
         role: vendorMeta[key].role,
         detailPath: vendorMeta[key].detailPath,
         estimatedDaysRemaining: days,
+        ...("syncError" in value && value.syncError ? { syncError: value.syncError } : {}),
       });
     }
 
@@ -484,7 +493,6 @@ serve(async (req) => {
       settings: {
         low_balance_threshold: globalThresholds.low,
         critical_balance_threshold: globalThresholds.critical,
-        pairgate_wallet_balance: vendors.find((vendor) => vendor.key === "pairgate")?.balance ?? null,
         liquidity_bands: liquidityBands,
       },
       bank_gateway: {

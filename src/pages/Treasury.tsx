@@ -70,7 +70,6 @@ import {
 
 const TREASURY_THRESHOLD_KEY = "treasury_low_balance_threshold";
 const TREASURY_LIQUIDITY_KEY = "treasury_liquidity_thresholds";
-const TREASURY_PAIRGATE_BALANCE_KEY = "treasury_pairgate_wallet_balance";
 
 type VendorTxnKey = "smeplug" | "plustive" | "mobilenig" | "pairgate" | "flutterwave";
 
@@ -416,7 +415,6 @@ export default function Treasury() {
   const [healthyMinInput, setHealthyMinInput] = useState("100");
   const [moderateMinInput, setModerateMinInput] = useState("75");
   const [lowMinInput, setLowMinInput] = useState("50");
-  const [pairgateBalanceInput, setPairgateBalanceInput] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [transactions, setTransactions] = useState<TreasuryTransaction[]>([]);
@@ -651,11 +649,6 @@ export default function Treasury() {
     if (payload.settings) {
       setLowThresholdInput(String(payload.settings.low_balance_threshold));
       setCriticalThresholdInput(String(payload.settings.critical_balance_threshold));
-      setPairgateBalanceInput(
-        payload.settings.pairgate_wallet_balance == null
-          ? ""
-          : String(payload.settings.pairgate_wallet_balance),
-      );
       setHealthyMinInput(String(payload.settings.liquidity_bands.healthy_min_pct));
       setModerateMinInput(String(payload.settings.liquidity_bands.moderate_min_pct));
       setLowMinInput(String(payload.settings.liquidity_bands.low_min_pct));
@@ -835,15 +828,11 @@ export default function Treasury() {
     const healthy = Number(healthyMinInput);
     const moderate = Number(moderateMinInput);
     const lowBand = Number(lowMinInput);
-    const pairgateBalance = pairgateBalanceInput.trim() === "" ? null : Number(pairgateBalanceInput);
 
-    if (
-      ![low, critical, healthy, moderate, lowBand].every((n) => Number.isFinite(n) && n >= 0) ||
-      (pairgateBalance != null && (!Number.isFinite(pairgateBalance) || pairgateBalance < 0))
-    ) {
+    if (![low, critical, healthy, moderate, lowBand].every((n) => Number.isFinite(n) && n >= 0)) {
       toast({
         title: "Invalid settings",
-        description: "Enter valid non-negative numbers for all treasury settings and the PairGate balance",
+        description: "Enter valid non-negative numbers",
         variant: "destructive",
       });
       return;
@@ -886,18 +875,7 @@ export default function Treasury() {
       );
       if (liquidityError) throw liquidityError;
 
-      const { error: pairgateBalanceError } = await supabase.from("app_settings").upsert(
-        {
-          setting_key: TREASURY_PAIRGATE_BALANCE_KEY,
-          setting_value: { balance: pairgateBalance },
-          setting_category: "system",
-          description: "Manually maintained PairGate wallet balance (NGN), included in treasury liquidity.",
-        },
-        { onConflict: "setting_key" },
-      );
-      if (pairgateBalanceError) throw pairgateBalanceError;
-
-      toast({ title: "Saved", description: "Treasury thresholds and PairGate balance updated" });
+      toast({ title: "Saved", description: "Treasury thresholds updated" });
       await fetchTreasurySummary();
     } catch (error) {
       console.error("Failed to save treasury settings:", error);
@@ -1698,33 +1676,25 @@ export default function Treasury() {
             ) : (
               <p className="text-sm text-muted-foreground">
                 {wallet.key === "pairgate" && wallet.status === "unconfigured"
-                  ? "Balance not entered"
+                  ? "PairGate API credentials not configured"
                   : wallet.status === "unconfigured"
                     ? "Credentials not configured"
                     : "Balance unavailable"}
               </p>
             )}
+            {wallet.key === "pairgate" && wallet.syncError && (
+              <p className="text-xs text-destructive">{wallet.syncError}</p>
+            )}
             <p className="text-xs text-muted-foreground">
               {wallet.key === "pairgate"
-                ? "Manually maintained; included in treasury liquidity when recorded"
+                ? "Live balance from PairGate API; included in treasury liquidity"
                 : wallet.estimatedDaysRemaining != null
                   ? `~${wallet.estimatedDaysRemaining} days of runway at 7-day avg spend`
                   : `Alert below ${formatNaira(summary?.settings?.low_balance_threshold || 5000)}`}
             </p>
-            {wallet.key === "pairgate" ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => setActiveTab("settings")}
-              >
-                Update PairGate balance
-              </Button>
-            ) : (
-              <Button asChild variant="outline" size="sm" className="w-full">
-                <Link to={wallet.detailPath}>Manage {wallet.label}</Link>
-              </Button>
-            )}
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link to={wallet.detailPath}>Manage {wallet.label}</Link>
+            </Button>
           </CardContent>
         </Card>
       ))}
@@ -2161,8 +2131,8 @@ export default function Treasury() {
                   <CardHeader>
                     <CardTitle>Balances</CardTitle>
                     <CardDescription>
-                      Flutterwave is bank/gateway. SMEPLUG, Plustive Impact, and MobileNig balances sync automatically;
-                      PairGate wallet balance is manually maintained.
+                      Flutterwave is bank/gateway. SMEPLUG, Plustive Impact, MobileNig, and PairGate balances sync
+                      automatically.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>{vendorWalletGrid}</CardContent>
@@ -2178,27 +2148,11 @@ export default function Treasury() {
                       <Settings2 className="h-5 w-5" /> Treasury Thresholds
                     </CardTitle>
                     <CardDescription>
-                      Vendor balance alerts and liquidity coverage bands. Bank/gateway source is Flutterwave API.
-                      PairGate wallet balance is entered manually and included in treasury liquidity.
+                      Vendor balance alerts and liquidity coverage bands. Balances sync from provider APIs;
+                      PairGate is included in treasury liquidity.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-6 max-w-2xl">
-                    <div className="space-y-2">
-                      <Label htmlFor="pairgate-wallet-balance">PairGate wallet balance (₦)</Label>
-                      <Input
-                        id="pairgate-wallet-balance"
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={pairgateBalanceInput}
-                        onChange={(event) => setPairgateBalanceInput(event.target.value)}
-                        placeholder="Enter current PairGate balance"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Enter the available balance shown in PairGate, not the value of completed transactions.
-                        Leave blank to exclude PairGate from treasury assets and liquidity.
-                      </p>
-                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor="low-balance-threshold">Vendor low balance (₦)</Label>

@@ -22,6 +22,7 @@ export type TreasuryVendorBalance = {
   role: string;
   detailPath: string;
   estimatedDaysRemaining: number | null;
+  syncError?: string;
 };
 
 export type TreasuryAlert = {
@@ -39,7 +40,6 @@ export type TreasurySummaryResponse = {
   settings?: {
     low_balance_threshold: number;
     critical_balance_threshold: number;
-    pairgate_wallet_balance: number | null;
     liquidity_bands: {
       healthy_min_pct: number;
       moderate_min_pct: number;
