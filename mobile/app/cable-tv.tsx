@@ -28,6 +28,8 @@ import {
 import { supabase } from '@/lib/supabase';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { useVendingSettings } from '@/contexts/vending-settings-context';
+import { usePlatformFeeRates } from '@/hooks/use-platform-fee-rates';
+import { calculatePercentFee } from '@/lib/platform-fees';
 import { useServiceLogos } from '@/contexts/service-logos-context';
 import { prefetchPurchaseLogos } from '@/lib/prefetch-purchase-logos';
 import { useWalletBalance } from '@/hooks/use-wallet-balance';
@@ -107,6 +109,7 @@ function mapCablePackagesFromApi(providerName: string, data: any[]): CablePlan[]
 }
 
 export default function CableTVScreen() {
+  const feeRates = usePlatformFeeRates();
   const router = useRouter();
   const isMounted = useRef(true);
   const { providers: vendingSettings } = useVendingSettings();
@@ -702,10 +705,8 @@ export default function CableTVScreen() {
     if (!selectedPlan || !selectedPlan.price) return 0;
     const price = typeof selectedPlan.price === 'number' ? selectedPlan.price : parseFloat(String(selectedPlan.price)) || 0;
     if (price <= 0) return 0;
-    const fee = price * 0.02; // 2% charge fee
-    // Round to 2 decimal places
-    return Math.round(fee * 100) / 100;
-  }, [selectedPlan]);
+    return calculatePercentFee(price, feeRates.cable);
+  }, [selectedPlan, feeRates.cable]);
 
   // Calculate total amount (price + charge fee)
   const totalAmount = useMemo(() => {

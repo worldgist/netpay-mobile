@@ -9,6 +9,7 @@ import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { extractElectricityToken, sendElectricityReceiptEmail } from "../_shared/electricity-receipt-email.ts";
 import { runAfterResponse } from "../_shared/run-after-response.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -88,9 +89,9 @@ export async function handlePurchase(req: Request): Promise<Response> {
       });
     }
 
-    const CHARGE_FEE_RATE = 0.1;
+    const feeRates = await loadPlatformFeeRates(supabase);
     const purchaseAmount = Math.round(amount);
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.electricity);
     const totalAmount = purchaseAmount + chargeFee;
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";

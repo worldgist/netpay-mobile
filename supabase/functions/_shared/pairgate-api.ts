@@ -51,6 +51,7 @@ function getPairgateApiKey(): string {
 async function pairgateRequest<T>(
   path: string,
   init: RequestInit = {},
+  attempt = 1,
 ): Promise<T> {
   const response = await fetch(`${PAIRGATE_BASE_URL}${path}`, {
     ...init,
@@ -60,7 +61,7 @@ async function pairgateRequest<T>(
       "Content-Type": "application/json",
       ...init.headers,
     },
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(8_000) : undefined,
   });
 
   const responseText = await response.text();
@@ -72,6 +73,11 @@ async function pairgateRequest<T>(
       `PairGate returned an invalid response (HTTP ${response.status}).`,
       response.status,
     );
+  }
+
+  if (response.status === 429 && attempt < 2) {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return pairgateRequest<T>(path, init, attempt + 1);
   }
 
   if (!response.ok || payload.status !== "success" || payload.data === undefined) {

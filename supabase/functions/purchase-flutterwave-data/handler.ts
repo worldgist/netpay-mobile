@@ -6,6 +6,7 @@ import {
   resolveFlutterwaveServiceBillCodes,
 } from "../_shared/flutterwave-bills.ts";
 import { creditUserWallet, debitUserWallet } from "../_shared/wallet.ts";
+import { dataPlanUserCharge, dataPlanVendorCost } from "../_shared/data-plan-pricing.ts";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
 
@@ -103,8 +104,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
       });
     }
 
-    const userCharged = Number(dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price) || 0;
-    const providerAmount = Number(dataPlan.original_price ?? dataPlan.price) || userCharged;
+    const userCharged = dataPlanUserCharge(dataPlan);
+    const providerAmount = dataPlanVendorCost(dataPlan) || userCharged;
     const adminRevenue = Math.round((userCharged - providerAmount) * 100) / 100;
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";

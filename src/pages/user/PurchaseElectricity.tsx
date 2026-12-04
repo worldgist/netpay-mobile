@@ -18,6 +18,8 @@ import { InsufficientBalanceModal } from "@/components/InsufficientBalanceModal"
 import { IncorrectMeterNumberModal } from "@/components/IncorrectMeterNumberModal";
 import { electricityService } from "@/services/electricityService";
 import { useVendingSettings } from "@/contexts/VendingSettingsContext";
+import { usePlatformFeeRates } from "@/hooks/use-platform-fee-rates";
+import { calculatePercentFee } from "@/lib/platform-fees";
 
 const electricitySchema = z.object({
   meter_number: z.string().min(10, "Meter number must be at least 10 digits"),
@@ -72,10 +74,11 @@ const providers: ElectricityProvider[] = [
 ];
 
 const PurchaseElectricity = () => {
+  const feeRates = usePlatformFeeRates();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { providers: vendingSettings } = useVendingSettings();
-  const vendingProvider = vendingSettings.electricity as "vtpass" | "mobilenig" | "ebills" | "smeplug";
+  const vendingProvider = vendingSettings.electricity as "vtpass" | "mobilenig" | "smeplug";
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState(0);
   const [selectedProvider, setSelectedProvider] = useState("");
@@ -395,7 +398,7 @@ const PurchaseElectricity = () => {
       return;
     }
 
-    const chargeFee = Math.round(purchaseAmount * 0.02 * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.electricity);
     const totalAmount = purchaseAmount + chargeFee;
 
     if (balance < totalAmount) {
@@ -879,13 +882,13 @@ const PurchaseElectricity = () => {
               <span className="font-semibold">{formatNaira(Number(amount))}</span>
             </div>
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>Service Charge (2%):</span>
-              <span>{formatNaira(Math.round(Number(amount) * 0.02 * 100) / 100)}</span>
+              <span>Service Charge ({Math.round(feeRates.electricity * 10000) / 100}%):</span>
+              <span>{formatNaira(calculatePercentFee(Number(amount), feeRates.electricity))}</span>
             </div>
             <div className="flex justify-between border-t pt-2 font-semibold">
               <span>Total Amount:</span>
               <span className="text-primary">
-                {formatNaira(Number(amount) + Math.round(Number(amount) * 0.02 * 100) / 100)}
+                {formatNaira(Number(amount) + calculatePercentFee(Number(amount), feeRates.electricity))}
               </span>
             </div>
             <div className="flex gap-3 mt-4">
@@ -992,7 +995,7 @@ const PurchaseElectricity = () => {
         open={showInsufficientBalance}
         onOpenChange={setShowInsufficientBalance}
         currentBalance={balance}
-        requiredAmount={Number(amount) + Math.round(Number(amount) * 0.02 * 100) / 100}
+        requiredAmount={Number(amount) + calculatePercentFee(Number(amount), feeRates.electricity)}
       />
 
       <IncorrectMeterNumberModal

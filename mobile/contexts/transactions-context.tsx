@@ -39,7 +39,7 @@ type TransactionsContextValue = {
   goToPreviousPage: () => void;
 };
 
-const TRANSACTIONS_CACHE_KEY = '@netpay_transactions_cache_v1';
+const TRANSACTIONS_CACHE_KEY = '@netpay_transactions_cache_v2';
 const STALE_MS = 5 * 60 * 1000;
 
 const TransactionsContext = createContext<TransactionsContextValue | null>(null);

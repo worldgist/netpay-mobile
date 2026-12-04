@@ -7,6 +7,7 @@ import {
 import { creditUserWallet, debitUserWallet } from "../_shared/wallet.ts";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -88,7 +89,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === "demo@netppay.com";
     const purchaseAmount = price;
-    const chargeFee = Math.round(purchaseAmount * 0.02 * 100) / 100;
+    const feeRates = await loadPlatformFeeRates(supabase);
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.cable);
     const totalAmount = purchaseAmount + chargeFee;
     const reference = purchaseReference(req, body, `CABLE-FLW-${Date.now()}-${user.id.slice(0, 8)}`);
 

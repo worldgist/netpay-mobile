@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { debitUserWallet } from "../_shared/wallet.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -204,9 +205,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
     const balanceBefore = Number(profile.balance) || 0;
     const purchaseAmount = planPrice;
     
-    // Calculate 2% charge fee
-    const CHARGE_FEE_RATE = 0.02; // 2%
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const feeRates = await loadPlatformFeeRates(supabase);
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.cable);
     const totalAmount = purchaseAmount + chargeFee;
 
     if (balanceBefore < totalAmount) {

@@ -21,6 +21,7 @@ import type { LedgerBalanceMismatch } from "@/lib/ledger-balance";
 import { MOBILENIG_GATEWAY_FUNCTION, mobilenigActions } from "@/lib/mobilenig-gateway";
 import { invokeAuthedFunction } from "@/lib/invoke-authed-function";
 import { UserBalanceReconcileDialog } from "@/components/UserBalanceReconcileDialog";
+import { TreasuryFeesPanel } from "@/components/TreasuryFeesPanel";
 import {
   TREASURY_DATE_PRESETS,
   type TreasuryAlert,
@@ -168,6 +169,46 @@ const VENDOR_LABELS: Record<VendorTxnKey, string> = {
   pairgate: "PairGate",
   flutterwave: "Flutterwave",
 };
+
+const VENDOR_BALANCE_CACHE_KEY = "netpay_treasury_vendor_balances";
+
+function isCountedTreasuryVendor(vendor: { balance: number | null; status: TreasuryBalanceStatus }) {
+  return vendor.balance != null && (vendor.status === "ok" || vendor.status === "low" || vendor.status === "critical");
+}
+
+function readCachedVendorBalances(): TreasuryVendorBalance[] {
+  if (typeof sessionStorage === "undefined") return [];
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(VENDOR_BALANCE_CACHE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed as TreasuryVendorBalance[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedVendorBalances(vendors: TreasuryVendorBalance[]) {
+  if (typeof sessionStorage === "undefined") return;
+  const live = vendors.filter(isCountedTreasuryVendor);
+  if (!live.length) return;
+  sessionStorage.setItem(VENDOR_BALANCE_CACHE_KEY, JSON.stringify(live));
+}
+
+function applyCachedVendorBalances(vendors: TreasuryVendorBalance[]): TreasuryVendorBalance[] {
+  const cached = readCachedVendorBalances();
+  return vendors.map((vendor) => {
+    if (vendor.balance != null) return vendor;
+    const previous = cached.find((item) => item.key === vendor.key);
+    if (!previous || previous.balance == null) return vendor;
+    return {
+      ...vendor,
+      balance: previous.balance,
+      status: previous.status === "error" || previous.status === "unconfigured" ? "ok" : previous.status,
+      syncError: vendor.syncError
+        ? `${vendor.syncError} Showing last synced balance.`
+        : "Showing last synced balance.",
+    };
+  });
+}
 
 function getEbillsServiceLabel(service: string): string {
   switch (service) {
@@ -580,12 +621,23 @@ export default function Treasury() {
     }
 
     const { data, error } = await invokeAuthedFunction("get-treasury-summary", { body });
-    if (error) throw error;
+    if (error) {
+      let detail = error.message || "Could not load treasury summary";
+      const context = (error as { context?: Response }).context;
+      if (context && typeof context.json === "function") {
+        try {
+          const payload = await context.json();
+          if (payload?.error) detail = String(payload.error);
+        } catch {
+          // keep status text
+        }
+      }
+      throw new Error(detail);
+    }
     if (!data?.success) throw new Error(data?.error || "Failed to load treasury summary");
 
     const payload = data as TreasurySummaryResponse;
     const incomingVendors = (payload.vendors || []) as Array<TreasuryVendorBalance & { key: string }>;
-    const removedVendors = incomingVendors.filter((vendor) => vendor.key === "ebills" || vendor.key === "payvessel");
     let nextVendors = incomingVendors.filter(
       (vendor): vendor is TreasuryVendorBalance =>
         vendor.key === "smeplug" ||
@@ -593,6 +645,21 @@ export default function Treasury() {
         vendor.key === "mobilenig" ||
         vendor.key === "pairgate",
     );
+
+    if (!nextVendors.some((vendor) => vendor.key === "pairgate")) {
+      nextVendors = [
+        ...nextVendors,
+        {
+          key: "pairgate",
+          label: "PairGate",
+          balance: null,
+          status: "error",
+          role: "Betting wallet float",
+          detailPath: "/betting",
+          estimatedDaysRemaining: null,
+        },
+      ];
+    }
 
     if (!nextVendors.some((vendor) => vendor.key === "plustive")) {
       const plustiveResult = await invokeAuthedFunction("fetch-plustive-balance");
@@ -626,16 +693,11 @@ export default function Treasury() {
       ];
     }
 
-    const counted = (vendor: { balance: number | null; status: TreasuryBalanceStatus }) =>
-      vendor.balance != null && (vendor.status === "ok" || vendor.status === "low" || vendor.status === "critical");
-    const removedTotal = removedVendors.filter(counted).reduce((sum, vendor) => sum + Number(vendor.balance), 0);
-    const plustiveVendor = nextVendors.find((vendor) => vendor.key === "plustive");
-    const plustiveAlreadyCounted = incomingVendors.some((vendor) => vendor.key === "plustive" && counted(vendor));
-    const plustiveAdjustment = plustiveVendor && counted(plustiveVendor) && !plustiveAlreadyCounted
-      ? Number(plustiveVendor.balance)
-      : 0;
-    if (payload.metrics && (removedTotal > 0 || plustiveAdjustment > 0)) {
-      const vendorWalletTotal = Math.max(0, payload.metrics.vendor_wallet_total - removedTotal + plustiveAdjustment);
+    nextVendors = applyCachedVendorBalances(nextVendors);
+    writeCachedVendorBalances(nextVendors);
+
+    if (payload.metrics) {
+      const vendorWalletTotal = nextVendors.filter(isCountedTreasuryVendor).reduce((sum, vendor) => sum + Number(vendor.balance), 0);
       const bank = payload.metrics.bank_gateway_balance ?? 0;
       payload.metrics.vendor_wallet_total = vendorWalletTotal;
       payload.metrics.total_treasury_assets = (Number.isFinite(bank) ? bank : 0) + vendorWalletTotal;
@@ -643,7 +705,16 @@ export default function Treasury() {
 
     setSummary(payload);
     setVendors(nextVendors);
-    setAlerts((payload.alerts || []).filter((alert) => alert.vendor !== "ebills" && alert.vendor !== "payvessel"));
+    setAlerts(
+      (payload.alerts || []).filter((alert) => {
+        if (alert.vendor === "ebills" || alert.vendor === "payvessel") return false;
+        if (alert.vendor === "pairgate" && alert.code === "vendor_sync") {
+          const pairgate = nextVendors.find((vendor) => vendor.key === "pairgate");
+          return !pairgate || pairgate.balance == null;
+        }
+        return true;
+      }),
+    );
     setLedgerMismatches((payload.mismatches as LedgerBalanceMismatch[]) || []);
 
     if (payload.settings) {
@@ -1683,7 +1754,9 @@ export default function Treasury() {
               </p>
             )}
             {wallet.key === "pairgate" && wallet.syncError && (
-              <p className="text-xs text-destructive">{wallet.syncError}</p>
+              <p className={`text-xs ${wallet.balance != null ? "text-muted-foreground" : "text-destructive"}`}>
+                {wallet.syncError}
+              </p>
             )}
             <p className="text-xs text-muted-foreground">
               {wallet.key === "pairgate"
@@ -2114,10 +2187,11 @@ export default function Treasury() {
 
           <div className="p-6 space-y-6">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-              <TabsList>
+              <TabsList className="flex h-auto flex-wrap">
                 <TabsTrigger value="overview">Overview</TabsTrigger>
                 <TabsTrigger value="vendors">Vendor Wallets</TabsTrigger>
                 <TabsTrigger value="vendor-txns">Vendor Transactions</TabsTrigger>
+                <TabsTrigger value="fees">Fees</TabsTrigger>
                 <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="activity">Activity</TabsTrigger>
               </TabsList>
@@ -2140,6 +2214,10 @@ export default function Treasury() {
               </TabsContent>
 
               <TabsContent value="vendor-txns">{vendorTransactionsPanel}</TabsContent>
+
+              <TabsContent value="fees" className="space-y-6">
+                <TreasuryFeesPanel />
+              </TabsContent>
 
               <TabsContent value="settings" className="space-y-6">
                 <Card>

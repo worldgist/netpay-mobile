@@ -5,7 +5,7 @@ import { useAdminAccess } from "@/context/AdminAccessContext";
 
 export function AdminTaskGuard({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const { loading, hasDbAdminRole, isSuperAdmin, taskKeys } = useAdminAccess();
+  const { loading, canAccessTask, taskKeys } = useAdminAccess();
   const task = taskForPath(location.pathname);
 
   if (!task) {
@@ -20,7 +20,7 @@ export function AdminTaskGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!hasDbAdminRole || isSuperAdmin || taskKeys.includes(task.key)) {
+  if (canAccessTask(task.key)) {
     return <>{children}</>;
   }
 

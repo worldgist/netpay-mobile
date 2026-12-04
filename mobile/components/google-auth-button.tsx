@@ -18,6 +18,8 @@ export function GoogleAuthButton({
 }: GoogleAuthButtonProps) {
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={label}
       style={[styles.button, (loading || disabled) && styles.buttonDisabled]}
       onPress={onPress}
       disabled={loading || disabled}

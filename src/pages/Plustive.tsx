@@ -40,42 +40,119 @@ const SERVICE_TABLES = [
 ] as const;
 
 function activityDetail(row: Record<string, unknown>): string {
-  const detail =
-    row.phone_number ||
-    row.meter_number ||
-    row.smartcard_number ||
-    row.account_number ||
-    row.customer_name ||
-    row.plan_name ||
-    row.network ||
-    row.exam_type ||
-    row.betting_provider;
-  return detail ? String(detail) : '—';
+  const parts = [
+    row.plan_name,
+    row.network,
+    row.phone_number,
+    row.meter_number,
+    row.smartcard_number,
+    row.account_number,
+    row.customer_name,
+    row.exam_type,
+    row.betting_provider,
+    row.description,
+  ]
+    .map((value) => (value == null ? '' : String(value).trim()))
+    .filter(Boolean);
+  return [...new Set(parts)].slice(0, 3).join(' · ') || '—';
+}
+
+function isPlustiveTagged(row: Record<string, unknown>): boolean {
+  const vendor = [row.vending_provider, row.provider, row.vendor]
+    .map((value) => String(value || '').toLowerCase())
+    .join(' ');
+  if (vendor.includes('plustive')) return true;
+
+  const reference = String(row.reference || '');
+  if (/-PLS-/i.test(reference) || /^DATA-PLS/i.test(reference)) return true;
+
+  const haystack = `${row.description || ''} ${JSON.stringify(row.api_response || {})}`;
+  return /plustive/i.test(haystack);
+}
+
+async function fetchTableActivities(
+  table: string,
+  service: string,
+): Promise<Array<Record<string, unknown> & { service: string }>> {
+  const tagged = await supabase
+    .from(table)
+    .select('*')
+    .eq('vending_provider', 'plustive')
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  const rows = new Map<string, Record<string, unknown> & { service: string }>();
+  const addRows = (records: unknown[] | null) => {
+    for (const record of records || []) {
+      const row = record as Record<string, unknown>;
+      if (service !== 'Data' || isPlustiveTagged(row)) {
+        rows.set(String(row.id || row.reference), { ...row, service });
+      }
+    }
+  };
+
+  if (tagged.error) {
+    console.warn(`Plustive ${table} vendor lookup failed:`, tagged.error.message);
+  } else {
+    addRows(tagged.data);
+  }
+
+  if (service === 'Data') {
+    const extraQueries = await Promise.all([
+      supabase.from(table).select('*').eq('provider', 'plustive').order('created_at', { ascending: false }).limit(200),
+      supabase.from(table).select('*').ilike('reference', '%PLS%').order('created_at', { ascending: false }).limit(200),
+    ]);
+    for (const result of extraQueries) {
+      if (result.error) {
+        console.warn(`Plustive ${table} lookup failed:`, result.error.message);
+        continue;
+      }
+      addRows(result.data);
+    }
+  }
+
+  return [...rows.values()];
+}
+
+async function fetchLedgerDataPurchases(
+  existingReferences: Set<string>,
+): Promise<Array<Record<string, unknown> & { service: string }>> {
+  const { data, error } = await supabase
+    .from('user_transactions')
+    .select('id, user_id, amount, description, reference, created_at, transaction_type')
+    .eq('transaction_type', 'data_purchase')
+    .order('created_at', { ascending: false })
+    .limit(400);
+
+  if (error) {
+    console.warn('Plustive ledger data lookup failed:', error.message);
+    return [];
+  }
+
+  return (data || [])
+    .map((row) => row as Record<string, unknown>)
+    .filter((row) => {
+      const reference = String(row.reference || '');
+      if (existingReferences.has(reference)) return false;
+      return isPlustiveTagged(row);
+    })
+    .map((row) => ({
+      ...row,
+      service: 'Data',
+      status: String(row.status || 'success'),
+    }));
 }
 
 async function fetchPlustiveActivities(): Promise<PlustiveActivity[]> {
   const results = await Promise.all(
-    SERVICE_TABLES.map(async ({ table, service }) => {
-      const { data, error } = await supabase
-        .from(table)
-        .select('*')
-        .eq('vending_provider', 'plustive')
-        .order('created_at', { ascending: false })
-        .limit(200);
-
-      if (error) {
-        console.warn(`Plustive ${table} lookup failed:`, error.message);
-        return [] as Array<Record<string, unknown> & { service: string }>;
-      }
-
-      return (data || []).map((row) => ({
-        ...(row as Record<string, unknown>),
-        service,
-      }));
-    }),
+    SERVICE_TABLES.map(({ table, service }) => fetchTableActivities(table, service)),
   );
 
   const rows = results.flat();
+  const existingReferences = new Set(
+    rows.map((row) => String(row.reference || '')).filter(Boolean),
+  );
+  rows.push(...(await fetchLedgerDataPurchases(existingReferences)));
   const userIds = [...new Set(rows.map((row) => String(row.user_id || '')).filter(Boolean))];
   const profilesById = new Map<string, { full_name?: string | null; email?: string | null }>();
 

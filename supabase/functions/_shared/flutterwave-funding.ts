@@ -1,13 +1,13 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { creditUserWallet, getUserLedgerBalance } from "./wallet.ts";
 import { getFlutterwaveReferenceCandidates } from "./flutterwave-references.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "./platform-fees.ts";
 
 export const FUNDING_FEE_PERCENTAGE = 0.05;
 export const MIN_FUNDING_FEE = 10;
 
-export const calculateFundingFee = (amount: number): number => {
-  const percentageFee = amount * FUNDING_FEE_PERCENTAGE;
-  return Math.max(MIN_FUNDING_FEE, Math.round(percentageFee * 100) / 100);
+export const calculateFundingFee = (amount: number, rate = FUNDING_FEE_PERCENTAGE, min = MIN_FUNDING_FEE): number => {
+  return calculatePercentFee(amount, rate, min);
 };
 
 type ProcessFundingOptions = {
@@ -244,7 +244,10 @@ export async function processFlutterwaveFunding({
     throw new Error("Invalid funding parameters");
   }
 
-  const fundingFee = waiveFee ? 0 : calculateFundingFee(creditAmount);
+  const feeRates = waiveFee ? null : await loadPlatformFeeRates(supabase);
+  const fundingFee = waiveFee
+    ? 0
+    : calculateFundingFee(creditAmount, feeRates!.funding, feeRates!.funding_min_ngn);
   const netCreditAmount = waiveFee ? creditAmount : creditAmount - fundingFee;
   const feeLabel = waiveFee ? "₦0 demo fee" : `₦${fundingFee} fee`;
 

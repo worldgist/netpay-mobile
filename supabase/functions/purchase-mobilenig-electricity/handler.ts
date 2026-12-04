@@ -5,6 +5,7 @@ import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { sendElectricityReceiptEmail } from "../_shared/electricity-receipt-email.ts";
 import { runAfterResponse } from "../_shared/run-after-response.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -177,9 +178,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
     const finalCustomerName = customer_name || (isDemoUser ? 'Demo Customer' : '');
     const finalCustomerAddress = customer_address || (isDemoUser ? 'Demo Address' : '');
 
-    // Calculate total amount (purchase amount + 10% charge fee)
-    const CHARGE_FEE_RATE = 0.1; // 10% charge fee
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const feeRates = await loadPlatformFeeRates(supabaseClient);
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.electricity);
     const totalAmount = purchaseAmount + chargeFee;
 
     // Check balance (skip for demo users - they can proceed with any balance)

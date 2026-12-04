@@ -81,12 +81,11 @@ const TASK_ICONS: Record<string, LucideIcon> = {
 export function AppSidebar() {
   const { state } = useSidebar();
   const navigate = useNavigate();
-  const { loading, hasDbAdminRole, isSuperAdmin, taskKeys } = useAdminAccess();
+  const { loading, canAccessTask } = useAdminAccess();
   const isCollapsed = state === "collapsed";
   const menuSections = ADMIN_TASKS.reduce<Array<{ label: string; items: typeof ADMIN_TASKS }>>((sections, task) => {
     if (loading) return sections;
-    const allowed = !hasDbAdminRole || isSuperAdmin || taskKeys.includes(task.key);
-    if (!allowed) return sections;
+    if (!canAccessTask(task.key)) return sections;
     const section = sections.find((entry) => entry.label === task.section);
     if (section) {
       section.items.push(task);

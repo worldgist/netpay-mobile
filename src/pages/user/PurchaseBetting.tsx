@@ -13,6 +13,8 @@ import { InsufficientBalanceModal } from "@/components/InsufficientBalanceModal"
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { usePlatformFeeRates } from "@/hooks/use-platform-fee-rates";
+import { calculatePercentFee } from "@/lib/platform-fees";
 
 const bettingSchema = z.object({
   account_number: z.string().min(1, "Account number is required"),
@@ -87,6 +89,7 @@ const normalizePhoneNumber = (value: string) => {
 const isValidNigerianPhone = (value: string) => /^0\d{10}$/.test(value);
 
 const PurchaseBetting = () => {
+  const feeRates = usePlatformFeeRates();
   const navigate = useNavigate();
   const idempotencyKeyRef = useRef<string | null>(null);
   const { toast } = useToast();
@@ -240,8 +243,7 @@ const PurchaseBetting = () => {
       return;
     }
 
-    const CHARGE_FEE_RATE = 0.1;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.betting);
     const totalAmount = purchaseAmount + chargeFee;
 
     if (balance < totalAmount) {
@@ -255,7 +257,7 @@ const PurchaseBetting = () => {
         throw new Error('Invalid provider selected');
       }
 
-      const { data, error } = await supabase.functions.invoke('verify-ebills-betting-customer', {
+      const { data, error } = await supabase.functions.invoke('verify-pairgate-betting-customer', {
         body: {
           customer_id: accountNumber.trim(),
           betting_provider: provider.providerCode,
@@ -293,10 +295,8 @@ const PurchaseBetting = () => {
       const provider = providers.find(p => p.id === selectedProvider);
       if (!provider) throw new Error("Invalid provider");
 
-      // Calculate charge fee (10% for betting)
-      const CHARGE_FEE_RATE = 0.1; // 10% charge fee
       const purchaseAmount = Number(amount);
-      const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+      const chargeFee = calculatePercentFee(purchaseAmount, feeRates.betting);
       const totalAmount = purchaseAmount + chargeFee;
 
       // Check balance again with total amount including fee
@@ -313,7 +313,7 @@ const PurchaseBetting = () => {
         idempotencyKeyRef.current = `bet-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
       }
       const requestId = idempotencyKeyRef.current;
-      const { data, error } = await supabase.functions.invoke('purchase-ebills-betting', {
+      const { data, error } = await supabase.functions.invoke('purchase-pairgate-betting', {
         body: {
           customer_id: accountNumber.trim(),
           betting_provider: provider.providerCode,
@@ -574,12 +574,12 @@ const PurchaseBetting = () => {
               <span className="font-semibold">{formatNaira(Number(amount))}</span>
             </div>
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>Service Charge (10%):</span>
-              <span>{formatNaira(Math.round(Number(amount) * 0.1 * 100) / 100)}</span>
+              <span>Service Charge ({Math.round(feeRates.betting * 10000) / 100}%):</span>
+              <span>{formatNaira(calculatePercentFee(Number(amount), feeRates.betting))}</span>
             </div>
             <div className="flex justify-between border-t pt-2 font-semibold">
               <span>Total Amount:</span>
-              <span className="text-primary">{formatNaira(Number(amount) + Math.round(Number(amount) * 0.1 * 100) / 100)}</span>
+              <span className="text-primary">{formatNaira(Number(amount) + calculatePercentFee(Number(amount), feeRates.betting))}</span>
             </div>
             <div className="flex gap-3 mt-4">
               <Button variant="outline" onClick={() => setShowSummary(false)} className="flex-1">
@@ -644,7 +644,7 @@ const PurchaseBetting = () => {
         open={showInsufficientBalance}
         onOpenChange={setShowInsufficientBalance}
         currentBalance={balance}
-        requiredAmount={Number(amount) + Math.round(Number(amount) * 0.1 * 100) / 100}
+        requiredAmount={Number(amount) + calculatePercentFee(Number(amount), feeRates.betting)}
       />
     </div>
   );

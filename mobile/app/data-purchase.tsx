@@ -30,6 +30,7 @@ import {
   writeCachedDataPlans,
   type CachedDataPlan,
 } from '@/utils/data-plans-cache';
+import { dataPlanUserCharge } from '@/lib/data-plan-pricing';
 
 const LOCAL_NETWORK_LOGOS: Record<string, ImageSourcePropType> = {
   MTN: require('@/assets/images/mtn.png'),
@@ -155,11 +156,12 @@ type DataPlan = {
   apiCode?: string | null;
   custom_price?: number | null;
   original_price?: number | null;
+  user_price?: number | null;
+  vendor_price?: number | null;
 };
 
-// Helper function to get effective price (custom_price || original_price || price)
 const getEffectivePrice = (plan: DataPlan): number => {
-  return plan.custom_price ?? plan.original_price ?? plan.price;
+  return dataPlanUserCharge(plan);
 };
 
 type NetworkOption = {
@@ -279,7 +281,7 @@ const [networkIdMap, setNetworkIdMap] = useState<Record<string, string>>({});
       // Load from database only — no vendor API calls on screen open.
       let plansQuery = supabase
         .from('data_plans')
-        .select('id, network, plan_name, price, validity, api_code, provider, custom_price, original_price, is_active')
+        .select('id, network, plan_name, price, validity, api_code, provider, custom_price, original_price, user_price, vendor_price, is_active')
         .eq('provider', resolvedProvider)
         .or('is_active.eq.true,is_active.is.null')
         .order('network', { ascending: true })
@@ -392,6 +394,7 @@ const [networkIdMap, setNetworkIdMap] = useState<Record<string, string>>({});
             provider: plan.provider || resolvedProvider || 'smeplug',
             custom_price: plan.custom_price ?? null,
             original_price: plan.original_price ?? null,
+            user_price: plan.user_price ?? null,
           }));
         } else {
           throw plansRes.error;
@@ -412,16 +415,17 @@ const [networkIdMap, setNetworkIdMap] = useState<Record<string, string>>({});
           grouped[normalized] = [];
         }
 
-        const effectivePrice = plan.custom_price ?? plan.original_price ?? plan.price;
         grouped[normalized].push({
           id: plan.id,
           network: normalized,
           planName: plan.plan_name || 'Data Plan',
-          price: Number(effectivePrice) || 0,
+          price: dataPlanUserCharge(plan),
           validity: plan.validity,
           apiCode: plan.api_code,
           custom_price: plan.custom_price,
           original_price: plan.original_price,
+          user_price: plan.user_price,
+          vendor_price: plan.vendor_price,
         });
       });
 
@@ -462,6 +466,8 @@ const [networkIdMap, setNetworkIdMap] = useState<Record<string, string>>({});
           apiCode: plan.apiCode || '',
           custom_price: plan.custom_price,
           original_price: plan.original_price,
+          user_price: plan.user_price,
+          vendor_price: plan.vendor_price,
         }));
       });
       void writeCachedDataPlans(resolvedProvider, cachePayload, networkIdMap);

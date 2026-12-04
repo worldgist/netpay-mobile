@@ -39,26 +39,15 @@ serve(async (req) => {
       // ignore empty body
     }
 
-    let { data: summary, error: summaryError } = await supabase.rpc("get_ledger_balance_summary");
+    const unwrapSummary = (raw: unknown) => (Array.isArray(raw) ? raw[0] ?? null : raw);
+
+    let summary: unknown = null;
+    let autoSynced = false;
+    const { data: summaryRaw, error: summaryError } = await supabase.rpc("get_ledger_balance_summary");
     if (summaryError) {
       console.error("get_ledger_balance_summary error:", summaryError);
-      throw summaryError;
-    }
-
-    const mismatchCount = Number((summary as { mismatch_count?: number })?.mismatch_count) || 0;
-    let autoSynced = false;
-
-    if (mismatchCount > 0) {
-      const { error: syncError } = await supabase.rpc("sync_profile_balances_from_ledger");
-      if (syncError) {
-        console.error("auto sync_profile_balances_from_ledger error:", syncError);
-      } else {
-        autoSynced = true;
-        const refreshed = await supabase.rpc("get_ledger_balance_summary");
-        if (!refreshed.error && refreshed.data) {
-          summary = refreshed.data;
-        }
-      }
+    } else {
+      summary = unwrapSummary(summaryRaw);
     }
 
     const { data: mismatches, error: mismatchError } = await supabase.rpc(
@@ -68,7 +57,6 @@ serve(async (req) => {
 
     if (mismatchError) {
       console.error("get_ledger_balance_mismatches error:", mismatchError);
-      throw mismatchError;
     }
 
     let entries: unknown[] = [];
@@ -97,8 +85,7 @@ serve(async (req) => {
       const { data: rows, error: entriesError } = await query;
       if (entriesError) {
         console.error("ledger entries error:", entriesError);
-        throw entriesError;
-      }
+      } else {
 
       const userIds = [...new Set((rows || []).map((r) => r.user_id).filter(Boolean))];
       const profileMap = new Map<string, { full_name?: string | null; email?: string | null }>();
@@ -132,6 +119,7 @@ serve(async (req) => {
             row.profiles?.email?.toLowerCase().includes(q)
           );
         });
+      }
     }
 
     return jsonResponse({

@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { getUserLedgerBalance } from "../_shared/wallet.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,12 +33,8 @@ const DEFAULT_TRANSFER_LIMITS: TransferRiskLimits = {
 
 const normalizeEmail = (value?: string | null) => value?.trim().toLowerCase() ?? "";
 
-const TRANSFER_FEE_PERCENTAGE = 0.05;
-const MIN_TRANSFER_FEE = 10;
-
-const calculateTransferFee = (amount: number): number => {
-  const percentageFee = amount * TRANSFER_FEE_PERCENTAGE;
-  return Math.max(MIN_TRANSFER_FEE, Math.round(percentageFee * 100) / 100);
+const calculateTransferFee = (amount: number, rate: number, min: number): number => {
+  return calculatePercentFee(amount, rate, min);
 };
 
 const startOfUtcDayIso = (): string => {
@@ -230,7 +227,8 @@ serve(async (req) => {
       throw new Error("You cannot transfer to your own account");
     }
 
-    const transferFee = calculateTransferFee(amountValue);
+    const feeRates = await loadPlatformFeeRates(supabase);
+    const transferFee = calculateTransferFee(amountValue, feeRates.transfer, feeRates.transfer_min_ngn);
     const totalAmount = amountValue + transferFee;
 
     const { data: senderProfile, error: senderProfileError } = await supabase

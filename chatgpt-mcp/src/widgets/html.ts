@@ -104,25 +104,15 @@ window.__netpayRender = (root, data) => {
       `<div class="panel" id="root"></div>
 <style>
   .pin-error { color:#d32f2f; font-size:13px; margin-top:8px; min-height:18px; }
-  .pin-modal-backdrop {
-    position: fixed; inset: 0; background: rgba(26,43,74,0.45); display:none; align-items:center; justify-content:center;
-    padding: 16px; z-index: 50;
-  }
-  .pin-modal-backdrop.open { display:flex; }
-  .pin-modal {
-    width: min(380px, 100%); background: #fff; border: 1.5px solid #FF7F00;
-    border-radius: 28px; padding: 20px 18px 16px; box-shadow: 0 18px 50px rgba(26,43,74,0.18);
-  }
-  .pin-modal h3 { margin: 0 0 6px; font-size: 18px; color:#1A2B4A; }
-  .pin-modal p { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.4; }
-  .pin-modal label { display:block; color: #FF7F00; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:6px; font-weight:700; }
-  .pin-modal input {
-    width:100%; padding:14px 12px; border-radius:32px; border:1.5px solid #FF7F00;
-    background: #FFF6EE; color: #1A2B4A; font-size:24px; letter-spacing:0.4em; text-align:center;
-  }
-  .pin-modal .actions { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:12px; }
-  .pin-modal .actions button { margin-top:0; }
-  .secure-note { margin-top:10px; color: var(--muted); font-size:12px; }
+  .secure-note { margin-top:10px; color: var(--muted); font-size:12px; line-height:1.4; }
+  .dots { display:flex; justify-content:center; gap:10px; margin:14px 0 10px; }
+  .dot { width:14px; height:14px; border-radius:50%; border:2px solid #FF7F00; background:transparent; }
+  .dot.filled { background:#FF7F00; }
+  .keypad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
+  .keypad button { margin-top:0; padding:16px 0; font-size:20px; border-radius:16px; }
+  .keypad button.ghost { background:#fff; color:#1A2B4A; border:1.5px solid #E0E0E0; }
+  .fallback { margin-top:12px; }
+  .fallback a { color:#FF7F00; font-weight:700; font-size:13px; }
 </style>
 <script>
 async function sha256Hex(text) {
@@ -134,76 +124,95 @@ window.__netpayRender = (root, data) => {
   const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const rows = data.summary_rows || [];
   const htmlRows = rows.map(r => '<div class="row"><span class="muted">' + esc(r.label) + '</span><span>' + esc(r.value) + '</span></div>').join('');
+  const confirmId = String(data.confirmation_id || '');
+  const authorizeUrl = String(data.authorize_url || '');
   root.innerHTML = '<div class="label">Confirm</div><div class="value">' + esc(data.title || 'Confirm transaction') + '</div>' +
     htmlRows +
-    '<p class="secure-note">Your PIN stays in this NetPay window. It is hashed on this device. ChatGPT never receives the PIN.</p>' +
-    '<button id="openPinBtn" type="button">Enter PIN to confirm</button>' +
-    '<div class="pin-modal-backdrop" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">' +
-      '<div class="pin-modal">' +
-        '<h3 id="pinModalTitle">Enter NetPay PIN</h3>' +
-        '<p>Authorize this payment. Your PIN is hashed locally (SHA-256) before confirmation.</p>' +
-        '<label for="pinInput">4-digit PIN</label>' +
-        '<input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" placeholder="••••" />' +
-        '<div class="pin-error" id="pinError"></div>' +
-        '<div class="actions">' +
-          '<button type="button" class="secondary" id="cancelPinBtn">Cancel</button>' +
-          '<button type="button" id="confirmPinBtn">Confirm</button>' +
-        '</div>' +
-      '</div>' +
-    '</div>';
+    '<p class="secure-note">Tap your 4-digit NetPay PIN on the keypad. The PIN is hashed on this device. ChatGPT never receives it.</p>' +
+    '<div class="dots" id="pinDots" aria-hidden="true"></div>' +
+    '<div class="pin-error" id="pinError" role="status"></div>' +
+    '<div class="keypad" id="pinPad"></div>' +
+    (authorizeUrl ? '<p class="fallback">Cannot tap keys here? <a id="openAuthorize" href="' + esc(authorizeUrl) + '" target="_blank" rel="noopener">Authorize on NetPay</a></p>' : '');
 
-  const openBtn = document.getElementById('openPinBtn');
-  const modal = document.getElementById('pinModal');
-  const pinInput = document.getElementById('pinInput');
-  const pinError = document.getElementById('pinError');
-  const confirmBtn = document.getElementById('confirmPinBtn');
-  const cancelBtn = document.getElementById('cancelPinBtn');
+  let pin = '';
+  let busy = false;
+  const dots = document.getElementById('pinDots');
+  const errorEl = document.getElementById('pinError');
+  const pad = document.getElementById('pinPad');
 
-  const closeModal = () => {
-    if (modal) modal.classList.remove('open');
-    if (pinInput) pinInput.value = '';
-    if (pinError) pinError.textContent = '';
+  const paintDots = () => {
+    if (!dots) return;
+    dots.innerHTML = [0,1,2,3].map((i) => '<span class="dot' + (i < pin.length ? ' filled' : '') + '"></span>').join('');
   };
-  const openModal = () => {
-    if (modal) modal.classList.add('open');
-    setTimeout(() => { try { pinInput && pinInput.focus(); } catch (_) {} }, 40);
-  };
-
-  if (openBtn) openBtn.onclick = openModal;
-  if (cancelBtn) cancelBtn.onclick = closeModal;
-  if (modal) modal.addEventListener('click', (ev) => { if (ev.target === modal) closeModal(); });
+  const setError = (msg) => { if (errorEl) errorEl.textContent = msg || ''; };
 
   const submit = async () => {
-    let pin = String(pinInput && pinInput.value || '').trim();
+    if (busy) return;
     if (!/^[0-9]{4}$/.test(pin)) {
-      if (pinError) pinError.textContent = 'Enter your 4-digit NetPay PIN.';
+      setError('Enter your 4-digit NetPay PIN.');
       return;
     }
-    if (pinError) pinError.textContent = '';
-    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Hashing…'; }
-    if (openBtn) openBtn.disabled = true;
+    if (!confirmId) {
+      setError('Missing confirmation. Ask ChatGPT to prepare the payment again.');
+      return;
+    }
+    busy = true;
+    setError('');
     try {
       const pinHash = await sha256Hex(pin);
-      // Scrub plaintext PIN from memory ASAP
       pin = '';
-      if (pinInput) pinInput.value = '';
-      if (confirmBtn) confirmBtn.textContent = 'Confirming…';
-      await window.openai?.callTool('confirm_transaction', {
-        confirmation_id: data.confirmation_id,
+      paintDots();
+      const openai = window.openai;
+      if (!openai || typeof openai.callTool !== 'function') {
+        setError('This ChatGPT card cannot send the PIN. Use Authorize on NetPay below.');
+        return;
+      }
+      await openai.callTool('confirm_transaction', {
+        confirmation_id: confirmId,
         pin_hash: pinHash,
       });
-      closeModal();
     } catch (e) {
-      if (pinError) pinError.textContent = (e && e.message) ? String(e.message) : 'Confirmation failed. Check your PIN and try again.';
-      if (pinInput) { pinInput.value = ''; pinInput.focus(); }
+      setError((e && e.message) ? String(e.message) : 'PIN was not accepted. Try again.');
+      pin = '';
+      paintDots();
     } finally {
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Confirm'; }
-      if (openBtn) openBtn.disabled = false;
+      busy = false;
     }
   };
 
-  if (confirmBtn) confirmBtn.onclick = submit;
-  if (pinInput) pinInput.onkeydown = (ev) => { if (ev.key === 'Enter') submit(); };
+  const press = (key) => {
+    if (busy) return;
+    setError('');
+    if (key === 'del') {
+      pin = pin.slice(0, -1);
+      paintDots();
+      return;
+    }
+    if (key === 'ok') {
+      void submit();
+      return;
+    }
+    if (/^[0-9]$/.test(key) && pin.length < 4) {
+      pin += key;
+      paintDots();
+      if (pin.length === 4) void submit();
+    }
+  };
+
+  if (pad) {
+    const keys = ['1','2','3','4','5','6','7','8','9','del','0','ok'];
+    pad.innerHTML = keys.map((key) => {
+      const label = key === 'del' ? '⌫' : key === 'ok' ? 'OK' : key;
+      const cls = (key === 'del' || key === 'ok') ? ' ghost' : '';
+      return '<button type="button" class="' + cls.trim() + '" data-key="' + key + '">' + label + '</button>';
+    }).join('');
+    pad.onclick = (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-key]') : null;
+      if (!btn) return;
+      press(btn.getAttribute('data-key'));
+    };
+  }
+  paintDots();
 };
 </script>`,
     ),

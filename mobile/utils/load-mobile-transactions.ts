@@ -101,7 +101,51 @@ function shouldHideWalletLedgerEntry(
     return true;
   }
 
-  return PURCHASE_LEDGER_TYPES.has(transactionType);
+  return false;
+}
+
+function parseNetworkFromText(value: string): string | null {
+  const match = value.match(/\b(mtn|airtel|glo|9\s*mobile|9mobile|t2)\b/i);
+  if (!match) return null;
+  const raw = match[1].replace(/\s+/g, '').toUpperCase();
+  if (raw === 'T2' || raw === '9MOBILE') return '9Mobile';
+  if (raw === 'MTN') return 'MTN';
+  if (raw === 'AIRTEL') return 'Airtel';
+  if (raw === 'GLO') return 'Glo';
+  return match[1];
+}
+
+function mapLedgerDataPurchase(txn: {
+  id: string;
+  amount?: number | string | null;
+  description?: string | null;
+  reference?: string | null;
+  created_at: string;
+}): MobileTransaction {
+  const description = String(txn.description || '').trim();
+  const planFromDescription = description
+    .replace(/^data purchase\s*(\([^)]*\))?\s*[-–—]?\s*/i, '')
+    .trim();
+  const planName = planFromDescription || description || 'Data Bundle';
+  const network = parseNetworkFromText(`${planName} ${description}`);
+
+  return {
+    id: txn.id,
+    category: 'data',
+    type: 'debit',
+    amount: Number(txn.amount) || 0,
+    status: 'success',
+    reference: txn.reference,
+    description: planName,
+    serviceType: 'Data Bundle',
+    provider: network,
+    createdAt: txn.created_at,
+    ...buildTransactionTimestampFields(txn.created_at),
+    extra: {
+      sourceTable: 'user_transactions',
+      vending_provider: /plustive/i.test(description) ? 'plustive' : undefined,
+    },
+  };
 }
 
 export async function loadMobileTransactions(userId: string): Promise<MobileTransaction[]> {
@@ -397,8 +441,11 @@ export async function loadMobileTransactions(userId: string): Promise<MobileTran
     .filter((txn) => !shouldHideWalletLedgerEntry(txn, purchaseReferences))
     .map((txn) => {
       const tt = (txn.transaction_type || '').toLowerCase();
-      const isRefund = tt === 'refund';
       const description = txn.description || '';
+      if (tt === 'data_purchase' || (PURCHASE_LEDGER_TYPES.has(tt) && /data purchase/i.test(description))) {
+        return mapLedgerDataPurchase(txn);
+      }
+      const isRefund = tt === 'refund';
       const isFlutterwaveFunding = description.toLowerCase().includes('flutterwave');
       const reference = txn.reference || '';
       const ledgerAmount = Number(txn.amount) || 0;

@@ -130,6 +130,19 @@ export const AdminAccessProvider = ({ children }: { children: ReactNode }) => {
       const combined = Array.from(new Set<StaffRole>([...dbRoles, ...metadataRoles]));
       const dbAdmin = dbRoles.includes("admin");
 
+      const { data: staffRow, error: staffLookupError } = await supabase
+        .from("staff_members")
+        .select("id, employment_status")
+        .eq("user_id", currentSession.user.id)
+        .maybeSingle();
+
+      if (staffLookupError) {
+        console.warn("AdminAccess: staff_members lookup failed", staffLookupError);
+      }
+
+      const isActiveStaff = !staffLookupError && Boolean(staffRow) && staffRow?.employment_status === "active";
+      const isStaffAccount = !staffLookupError && Boolean(staffRow);
+
       const { data: taskRows, error: taskError } = await supabase
         .from("admin_task_assignments")
         .select("task_key")
@@ -139,11 +152,17 @@ export const AdminAccessProvider = ({ children }: { children: ReactNode }) => {
         ? []
         : (taskRows ?? []).map((row) => row.task_key).filter((key): key is string => Boolean(key));
 
+      const superAdmin = !isStaffAccount && (dbAdmin || metadataRoles.includes("admin"));
+
       setRoles(combined);
-      setHasDbAdminRole(dbAdmin);
+      setHasDbAdminRole(dbAdmin || isActiveStaff || superAdmin);
       setTaskKeys(assignedTasks);
-      setIsSuperAdmin(dbAdmin && assignedTasks.length === 0);
-      setIsAuthenticated(combined.some((role) => ALLOWED_LOGIN_ROLES.includes(role)));
+      setIsSuperAdmin(superAdmin);
+      setIsAuthenticated(
+        superAdmin ||
+          isActiveStaff ||
+          combined.some((role) => ALLOWED_LOGIN_ROLES.includes(role)),
+      );
       return combined;
     } catch (err) {
       console.error("AdminAccess: unexpected error loading roles", err);
@@ -179,11 +198,12 @@ export const AdminAccessProvider = ({ children }: { children: ReactNode }) => {
 
   const canAccessTask = useCallback(
     (taskKey: string) => {
-      if (!hasDbAdminRole) return true;
       if (isSuperAdmin) return true;
+      if (!isAuthenticated) return false;
+      if (taskKey === "staff") return false;
       return taskKeys.includes(taskKey);
     },
-    [hasDbAdminRole, isSuperAdmin, taskKeys],
+    [isAuthenticated, isSuperAdmin, taskKeys],
   );
 
   const canAccess = useCallback(

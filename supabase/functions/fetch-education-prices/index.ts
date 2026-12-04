@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -19,15 +20,12 @@ interface EducationPrice {
   product_code?: string;
   name: string;
   price: number; // Purchase amount (base price)
-  charge_fee: number; // 7% charge fee
+  charge_fee: number;
   total_amount: number; // Total amount (price + charge_fee)
   api_code: string;
 }
 
-// Education charge fee is 7%
-const EDUCATION_CHARGE_FEE_RATE = 0.07;
-
-async function fetchPricesFromMobilenig(examType: string): Promise<EducationPrice[]> {
+async function fetchPricesFromMobilenig(examType: string, feeRate: number): Promise<EducationPrice[]> {
   // Try public key first, then secret key as fallback
   const MOBILENIG_PUBLIC_KEY = Deno.env.get('MOBILENIG_PUBLIC_KEY');
   const MOBILENIG_SECRET_KEY = Deno.env.get('MOBILENIG_SECRET_KEY');
@@ -92,7 +90,7 @@ async function fetchPricesFromMobilenig(examType: string): Promise<EducationPric
       
       if (packageData && typeof packageData === 'object') {
         const purchaseAmount = parseFloat(packageData.price || packageData.amount || '0');
-        const chargeFee = Math.round(purchaseAmount * EDUCATION_CHARGE_FEE_RATE * 100) / 100; // Round to 2 decimal places
+        const chargeFee = calculatePercentFee(purchaseAmount, feeRate); // Round to 2 decimal places
         const totalAmount = purchaseAmount + chargeFee;
         const productCode = packageData.productCode || packageData.code || examType;
         const name = packageData.name || `${examType} Result Checker PIN`;
@@ -118,7 +116,7 @@ async function fetchPricesFromMobilenig(examType: string): Promise<EducationPric
       
       for (const pkg of packages) {
         const purchaseAmount = parseFloat(pkg.price || pkg.amount || '0');
-        const chargeFee = Math.round(purchaseAmount * EDUCATION_CHARGE_FEE_RATE * 100) / 100; // Round to 2 decimal places
+        const chargeFee = calculatePercentFee(purchaseAmount, feeRate); // Round to 2 decimal places
         const totalAmount = purchaseAmount + chargeFee;
         const productCode = pkg.productCode || pkg.code || '';
         const name = pkg.name || `${examType} ${productCode}`;
@@ -221,8 +219,12 @@ serve(async (req) => {
 
     console.log('Fetching prices for exam type:', normalizedExamType);
 
-    // Fetch prices from Mobilenig
-    const prices = await fetchPricesFromMobilenig(normalizedExamType);
+    const serviceClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+    );
+    const feeRates = await loadPlatformFeeRates(serviceClient);
+    const prices = await fetchPricesFromMobilenig(normalizedExamType, feeRates.education);
 
     return new Response(
       JSON.stringify({

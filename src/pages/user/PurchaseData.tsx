@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatNaira } from "@/lib/currency";
 import { InsufficientBalanceModal } from "@/components/InsufficientBalanceModal";
 import { useVendingSettings } from "@/contexts/VendingSettingsContext";
+import { dataPlanUserCharge } from "@/lib/data-plan-pricing";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -80,11 +81,11 @@ interface DataPlan {
   api_code: string;
   custom_price?: number | null;
   original_price?: number | null;
+  user_price?: number | null;
 }
 
-// Helper function to get effective price (custom_price || original_price || price)
 const getEffectivePrice = (plan: DataPlan): number => {
-  return plan.custom_price ?? plan.original_price ?? plan.price;
+  return dataPlanUserCharge(plan);
 };
 
 interface Network {
@@ -155,7 +156,7 @@ const PurchaseData = () => {
 
         let plansQuery = supabase
           .from('data_plans')
-          .select('id, network, plan_name, price, validity, api_code, provider, custom_price, original_price')
+          .select('id, network, plan_name, price, validity, api_code, provider, custom_price, original_price, user_price')
           .order('network', { ascending: true })
           .order('price', { ascending: true });
 
@@ -308,6 +309,7 @@ const PurchaseData = () => {
               provider: plan.provider || resolvedProvider || 'smeplug',
               custom_price: plan.custom_price ?? null,
               original_price: plan.original_price ?? null,
+              user_price: plan.user_price ?? null,
             }));
           } else {
             throw plansRes.error;

@@ -25,6 +25,17 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
 
   const ctx: ToolContext = { session, ip };
 
+  const confirmWidgetMeta = {
+    "openai/outputTemplate": WIDGETS.confirmation.uri,
+    "openai/widgetAccessible": true,
+    "openai/resultCanProduceWidget": true,
+  };
+  const receiptWidgetMeta = {
+    "openai/outputTemplate": WIDGETS.receipt.uri,
+    "openai/widgetAccessible": true,
+    "openai/resultCanProduceWidget": true,
+  };
+
   // Register widgets as resources
   for (const widget of Object.values(WIDGETS)) {
     server.registerResource(
@@ -37,6 +48,11 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
             uri: widget.uri,
             mimeType: "text/html+skybridge",
             text: widget.html,
+            _meta: {
+              "openai/widgetDescription": widget.name,
+              "openai/widgetPrefersBorder": true,
+              "openai/widgetAccessible": true,
+            },
           },
         ],
       }),
@@ -130,13 +146,14 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
     {
       title: "Prepare airtime purchase",
       description:
-        "Validate and stage an airtime purchase. Does NOT debit. User confirms via the NetPay PIN modal (hashed PIN); never ask for the raw PIN in chat.",
+        "Validate and stage an airtime purchase. Does NOT debit. User taps PIN on the NetPay keypad in the confirmation card; never ask for the raw PIN in chat.",
       inputSchema: {
         phone_number: z.string().describe("Recipient phone number"),
         network: z.string().describe("MTN, AIRTEL, GLO, or 9MOBILE"),
         amount: z.number().describe("Airtime amount in NGN (50–50000)"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareAirtimePurchase(ctx, args),
   );
@@ -146,7 +163,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
     {
       title: "Prepare data purchase",
       description:
-        "Stage a data plan purchase. Does NOT debit. User confirms via the NetPay PIN modal (hashed PIN); never ask for the raw PIN in chat.",
+        "Stage a data plan purchase. Does NOT debit. User taps PIN on the NetPay keypad; never ask for the raw PIN in chat.",
       inputSchema: {
         phone_number: z.string(),
         plan_id: z.string().describe("NetPay data plan UUID"),
@@ -155,6 +172,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
         amount: z.number().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareDataPurchase(ctx, args),
   );
@@ -173,6 +191,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
         customer_name: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareElectricityPayment(ctx, args),
   );
@@ -194,6 +213,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
         api_code: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareCablePayment(ctx, args),
   );
@@ -213,6 +233,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
         education_service_id: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareEducationPurchase(ctx, args),
   );
@@ -229,6 +250,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
         description: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: confirmWidgetMeta,
     },
     async (args) => prepareTools.prepareTransfer(ctx, args),
   );
@@ -245,10 +267,11 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
           .string()
           .regex(/^[a-f0-9]{64}$/i, "pin_hash must be a SHA-256 hex digest")
           .describe(
-            "SHA-256 hex digest of the user's 4-digit PIN, produced only by the NetPay confirmation modal. Do not compute this from chat input.",
+            "SHA-256 hex digest of the user's 4-digit PIN, produced only by the NetPay keypad. Do not compute this from chat input.",
           ),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      _meta: receiptWidgetMeta,
     },
     async (args) => confirmTools.confirmTransaction(ctx, args),
   );

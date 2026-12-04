@@ -7,6 +7,7 @@ import { env, envReadiness, isOAuthFullyConfigured, mcpEndpointUrl } from "./env
 import { createMcpServer } from "./mcp/server.js";
 import { AuthError, resolveBearerSession } from "./oauth/tokens.js";
 import { mountOAuthRoutes, oauthWwwAuthenticate } from "./oauth/routes.js";
+import { mountAuthorizeRoutes } from "./authorize-page.js";
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 mountOAuthRoutes(app);
+mountAuthorizeRoutes(app);
 
 // Preflight / discovery helpers
 app.options("/mcp", (_req, res) => {

@@ -5,6 +5,7 @@ const SENSITIVE_AUTH_PARAMS = [
   'refresh_token',
   'token',
   'token_hash',
+  'id_token',
   'code',
   'provider_token',
   'provider_refresh_token',
@@ -30,7 +31,7 @@ export function stripSensitiveAuthParamsFromUrl(): void {
       }
     }
 
-    if (url.hash && /access_token|refresh_token|token_hash|provider_token/i.test(url.hash)) {
+    if (url.hash && /access_token|refresh_token|token_hash|id_token|provider_token/i.test(url.hash)) {
       url.hash = '';
       changed = true;
     }

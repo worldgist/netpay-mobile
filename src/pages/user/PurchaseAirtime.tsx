@@ -38,13 +38,6 @@ const SMEPLUG_NETWORK_IDS: Record<string, string> = {
   GLO: "4",
 };
 
-const EBILLS_SERVICE_IDS: Record<string, string> = {
-  MTN: "mtn",
-  AIRTEL: "airtel",
-  GLO: "glo",
-  "9MOBILE": "9mobile",
-};
-
 type ProviderDetails = {
   id: string;
   network: string;
@@ -61,17 +54,6 @@ const resolveAirtimeNetworkId = (
   vendingProvider: string,
 ): string | null => {
   const normalizedProvider = vendingProvider.toLowerCase();
-
-  if (normalizedProvider === "ebills") {
-    const fromApiCode = provider.apiCode?.trim().toLowerCase();
-    if (fromApiCode && !/^\d+$/.test(fromApiCode)) {
-      return fromApiCode;
-    }
-    if (provider.network && EBILLS_SERVICE_IDS[provider.network]) {
-      return EBILLS_SERVICE_IDS[provider.network];
-    }
-    return null;
-  }
 
   if (normalizedProvider === "mobilenig") {
     return provider.apiCode?.trim().toUpperCase() || null;

@@ -91,20 +91,37 @@ export default function Referrals() {
   const fetchReferrals = async () => {
     const { data, error } = await supabase
       .from("referrals")
-      .select(`
-        *,
-        referrer:profiles!referrals_referrer_id_fkey(full_name, email),
-        referred:profiles!referrals_referred_id_fkey(full_name, email)
-      `)
+      .select("*")
       .order("created_at", { ascending: false });
 
     if (error) {
       console.error("Error fetching referrals:", error);
-      toast.error("Failed to load referrals");
+      toast.error(error.message || "Failed to load referrals");
       return;
     }
 
-    setReferrals(data || []);
+    const rows = data || [];
+    const profileIds = [...new Set(rows.flatMap((row) => [row.referrer_id, row.referred_id].filter(Boolean)))];
+    let profilesById: Record<string, { full_name: string; email: string }> = {};
+
+    if (profileIds.length) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", profileIds);
+      for (const profile of profiles || []) {
+        profilesById[profile.id] = {
+          full_name: profile.full_name || "",
+          email: profile.email || "",
+        };
+      }
+    }
+
+    setReferrals(rows.map((row) => ({
+      ...row,
+      referrer: profilesById[row.referrer_id],
+      referred: row.referred_id ? profilesById[row.referred_id] : undefined,
+    })));
     
     // Calculate stats
     const total = data?.length || 0;

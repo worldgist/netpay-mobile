@@ -81,14 +81,24 @@ serve(async (req) => {
 
     const providersArray: any[] = [];
     
+    const canonicalNetwork = (name: string) => {
+      const key = name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (key.includes('MTN')) return 'MTN';
+      if (key.includes('AIRTEL')) return 'Airtel';
+      if (key.includes('GLO')) return 'Glo';
+      if (key.includes('9MOBILE') || key.includes('ETISALAT') || key === 'T2') return '9Mobile';
+      return null;
+    };
+
     if (data.networks && typeof data.networks === 'object') {
       for (const [networkId, networkName] of Object.entries(data.networks)) {
+        const displayName = canonicalNetwork(String(networkName));
+        if (!displayName) continue;
         const idNum = Number(networkId);
-        const name = String(networkName);
         providersArray.push({
           network_id: idNum,
-          network: name,
-          name: name,
+          network: displayName,
+          name: displayName,
           code: idNum,              // numeric code required by SMEPLUG airtime
           api_code: String(idNum),  // store numeric as string in DB
           min_amount: 50,

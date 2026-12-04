@@ -71,6 +71,7 @@ export default function Analytics() {
     totalRevenue: 0,
     activeUsers: 0,
     transactionVolume: 0,
+    transactionAmount: 0,
     growthRate: 0,
   });
   const [revenueData, setRevenueData] = useState<any[]>([]);
@@ -166,10 +167,32 @@ export default function Analytics() {
         .select("*", { count: "exact", head: true })
         .gte("created_at", thirtyDaysAgo.toISOString());
 
+      let transactionAmount = 0;
+      const transactionPageSize = 1000;
+      let transactionOffset = 0;
+      while (true) {
+        const { data: amountRows, error: amountError } = await supabase
+          .from("user_transactions")
+          .select("amount")
+          .gte("created_at", thirtyDaysAgo.toISOString())
+          .order("created_at", { ascending: true })
+          .range(transactionOffset, transactionOffset + transactionPageSize - 1);
+
+        if (amountError) throw amountError;
+
+        transactionAmount += (amountRows || []).reduce(
+          (sum, transaction) => sum + Math.abs(Number(transaction.amount || 0)),
+          0,
+        );
+        if (!amountRows || amountRows.length < transactionPageSize) break;
+        transactionOffset += transactionPageSize;
+      }
+
       setStats({
         totalRevenue,
         activeUsers: userCount || 0,
         transactionVolume: transactionCount || 0,
+        transactionAmount,
         growthRate: 23.5,
       });
 
@@ -346,6 +369,13 @@ export default function Analytics() {
       trend: "up",
     },
     {
+      title: "Transaction Amount",
+      value: formatNaira(stats.transactionAmount),
+      change: "Last 30 days",
+      icon: Receipt,
+      trend: "up",
+    },
+    {
       title: "Bill Payments",
       value: totalBillTransactions.toString(),
       change: formatNaira(totalBillRevenue),
@@ -388,7 +418,7 @@ export default function Analytics() {
               </TabsList>
 
               <TabsContent value="overview" className="space-y-6">
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
                   {statsCards.map((stat, index) => (
                     <Card key={index}>
                       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -400,7 +430,9 @@ export default function Analytics() {
                         <p className={`text-xs ${stat.trend === "up" ? "text-primary" : "text-destructive"}`}>
                           {stat.title === "Bill Payments"
                             ? `${stat.change} platform fees`
-                            : `${stat.change} from last month`}
+                            : stat.title === "Transaction Amount"
+                              ? stat.change
+                              : `${stat.change} from last month`}
                         </p>
                       </CardContent>
                     </Card>

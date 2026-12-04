@@ -157,5 +157,6 @@ module.exports = {
       messagingSenderId: '748935923743',
       androidAppId: '1:748935923743:android:0965f31a7e6e61ff702d2a',
     },
+    googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '',
   },
 };

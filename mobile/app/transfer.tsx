@@ -18,19 +18,14 @@ import { InsufficientBalanceModal } from '@/components/insufficient-balance-moda
 import { DemoNumbersBanner } from '@/components/demo-numbers-banner';
 import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
-
-// Transfer fee configuration (must match backend)
-const TRANSFER_FEE_PERCENTAGE = 0.05; // 5% fee (e.g., ₦50 for ₦1000 transfer)
-const MIN_TRANSFER_FEE = 10; // Minimum fee of ₦10
-
-// Calculate transfer fee based on amount
-const calculateTransferFee = (amount: number): number => {
-  const percentageFee = amount * TRANSFER_FEE_PERCENTAGE;
-  return Math.max(MIN_TRANSFER_FEE, Math.round(percentageFee * 100) / 100);
-};
+import { usePlatformFeeRates } from '@/hooks/use-platform-fee-rates';
+import { calculatePercentFee } from '@/lib/platform-fees';
 
 export default function TransferScreen() {
   const router = useRouter();
+  const feeRates = usePlatformFeeRates();
+  const calculateTransferFee = (value: number): number =>
+    calculatePercentFee(value, feeRates.transfer, feeRates.transfer_min_ngn);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');

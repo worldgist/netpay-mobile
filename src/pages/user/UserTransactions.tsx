@@ -163,9 +163,33 @@ export default function UserTransactions() {
           }
         }
 
+        const purchaseRefs = new Set(
+          [...(airtimeTxns.data || []), ...(dataTxns.data || [])]
+            .map((txn) => txn.reference)
+            .filter(Boolean),
+        );
+
+        const userMapped = (userTxns.data || []).flatMap((txn) => {
+          const type = String(txn.transaction_type || '').toLowerCase();
+          if (txn.reference && purchaseRefs.has(txn.reference)) return [];
+          if (type === 'data_purchase' || /data purchase/i.test(String(txn.description || ''))) {
+            const description = String(txn.description || '');
+            const planName = description.replace(/^data purchase\s*(\([^)]*\))?\s*[-–—]?\s*/i, '').trim() || description;
+            const networkMatch = `${planName} ${description}`.match(/\b(mtn|airtel|glo|9\s*mobile|9mobile)\b/i);
+            return [{
+              ...txn,
+              txn_type: 'data',
+              icon: 'wifi',
+              network: networkMatch?.[1]?.toUpperCase() || '',
+              plan_name: planName,
+            }];
+          }
+          return [{ ...txn, txn_type: 'user', icon: 'wallet' }];
+        });
+
         // Combine all transactions with type information
         const allTransactions = [
-          ...(userTxns.data || []).map(txn => ({ ...txn, txn_type: 'user', icon: 'wallet' })),
+          ...userMapped,
           ...(airtimeTxns.data || []).map(txn => ({ ...txn, txn_type: 'airtime', icon: 'phone' })),
           ...(dataTxns.data || []).map(txn => ({ ...txn, txn_type: 'data', icon: 'wifi' })),
           ...(transfersSent.data || []).map(txn => ({ ...txn, txn_type: 'transfer_sent', icon: 'send' })),

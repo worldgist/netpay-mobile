@@ -21,6 +21,25 @@ export function getUserClient(accessToken: string): SupabaseClient {
   });
 }
 
+export async function signInWithPassword(email: string, password: string): Promise<{
+  access_token: string;
+  refresh_token: string;
+  email: string | null;
+}> {
+  const client = createClient(env.supabaseUrl(), env.supabaseAnonKey(), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error || !data.session?.access_token || !data.session.refresh_token) {
+    throw new Error(error?.message || "Invalid email or password");
+  }
+  return {
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    email: data.user?.email ?? email,
+  };
+}
+
 export async function refreshSupabaseSession(refreshToken: string): Promise<{
   access_token: string;
   refresh_token: string;

@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { formatNaira } from "@/lib/currency";
+import { dataPlanUserCharge } from "@/lib/data-plan-pricing";
 import { MOBILENIG_GATEWAY_FUNCTION, mobilenigActions } from "@/lib/mobilenig-gateway";
 import { Plus, Trash2, RefreshCw, Pencil, X, RotateCcw, DollarSign, Search, Filter } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  isCanonicalAirtimeNetwork,
+  pickCanonicalDataNetworks,
+  type AirtimeVendingProvider,
+} from "@/lib/airtime-networks";
 
 interface DataPlan {
   id: string;
@@ -48,6 +54,7 @@ interface DataPlan {
   vtpass_code?: string | null;
   smeplug_code?: string | null;
   mobilenig_code?: string | null;
+  plustive_code?: string | null;
   is_active?: boolean | null;
 }
 
@@ -57,21 +64,20 @@ interface Network {
   network_id: string;
 }
 
-const NETWORK_TABS = ['Airtel', 'MTN', 'Glo', 'T2'] as const;
+const NETWORK_TABS = ['MTN', 'Airtel', 'Glo', '9Mobile'] as const;
 
 const normalizeNetworkTab = (network: string) => {
   const upper = network.toUpperCase().trim();
   if (upper.includes('MTN')) return 'MTN';
   if (upper.includes('AIRTEL')) return 'Airtel';
   if (upper.includes('GLO')) return 'Glo';
-  if (upper.includes('T2') || upper.includes('9MOBILE') || upper.includes('ETISALAT') || upper.includes('9 MOBILE')) return 'T2';
+  if (upper.includes('T2') || upper.includes('9MOBILE') || upper.includes('ETISALAT') || upper.includes('9 MOBILE')) return '9Mobile';
   return network;
 };
 
 const formatVendorLabel = (provider?: string | null) => {
   if (!provider) return 'N/A';
   const normalized = provider.toLowerCase();
-  if (normalized === 'ebills' || normalized === 'ebills.africa') return 'Other';
   if (normalized === 'smeplug') return 'SMEPlug';
   if (normalized === 'mobilenig') return 'MobileNig';
   if (normalized === 'flutterwave') return 'Flutterwave';
@@ -80,6 +86,43 @@ const formatVendorLabel = (provider?: string | null) => {
   if (normalized === 'anyone') return 'ANYONE';
   return provider;
 };
+
+function looksLikeSmeplugPlanCode(code?: string | null): boolean {
+  return /^\d{1,6}$/.test(String(code || '').trim());
+}
+
+function vendorApiCode(plan: Pick<DataPlan, 'api_code' | 'provider' | 'smeplug_code' | 'mobilenig_code' | 'plustive_code' | 'vtpass_code'>, vendor: string): string {
+  const key = vendor.toLowerCase();
+  if (key === 'plustive') return String(plan.plustive_code || (plan.provider === 'plustive' ? plan.api_code : '') || '').trim();
+  if (key === 'smeplug') return String(plan.smeplug_code || (plan.provider === 'smeplug' ? plan.api_code : '') || '').trim();
+  if (key === 'mobilenig') return String(plan.mobilenig_code || (plan.provider === 'mobilenig' ? plan.api_code : '') || '').trim();
+  if (key === 'vtpass') return String(plan.vtpass_code || (plan.provider === 'vtpass' ? plan.api_code : '') || '').trim();
+  return String(plan.api_code || '').trim();
+}
+
+function isRetiredDataVendor(provider?: string | null): boolean {
+  const key = String(provider || '').toLowerCase();
+  return key === 'ebills' || key === 'ebills.africa';
+}
+
+function planBelongsToVendor(plan: DataPlan, vendor: string): boolean {
+  const key = vendor.toLowerCase();
+  const provider = String(plan.provider || '').toLowerCase();
+  if (isRetiredDataVendor(provider)) return false;
+  if (key === 'plustive') {
+    if (plan.plustive_code) return true;
+    if (provider !== 'plustive') return false;
+    if (plan.smeplug_code || looksLikeSmeplugPlanCode(plan.api_code)) return false;
+    return Boolean(plan.api_code);
+  }
+  if (key === 'smeplug') {
+    return provider === 'smeplug' || Boolean(plan.smeplug_code);
+  }
+  if (key === 'mobilenig') {
+    return provider === 'mobilenig' || Boolean(plan.mobilenig_code);
+  }
+  return provider === key;
+}
 
 const formatRelativeSyncTime = (date: Date | null) => {
   if (!date) return 'Never';
@@ -143,7 +186,7 @@ const inferPlanType = (planName: string, explicitType?: string | null) => {
   return 'SME';
 };
 
-type DataVendingProvider = 'smeplug' | 'mobilenig' | 'plustive';
+type DataVendingProvider = AirtimeVendingProvider;
 
 const DataPlans = () => {
   const navigate = useNavigate();
@@ -181,11 +224,42 @@ const DataPlans = () => {
   const [pageSize, setPageSize] = useState(10);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const visibleNetworks = useMemo(
+    () => pickCanonicalDataNetworks(networks, dataProvider),
+    [networks, dataProvider],
+  );
+
+  const repairMislabelledPlustivePlans = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('data_plans')
+      .select('id, api_code, smeplug_code, plustive_code, provider')
+      .eq('provider', 'plustive');
+    if (error || !data?.length) return;
+
+    const smeplugIds = data
+      .filter((plan) =>
+        !plan.plustive_code &&
+        (Boolean(plan.smeplug_code) || looksLikeSmeplugPlanCode(plan.api_code)),
+      )
+      .map((plan) => plan.id);
+    if (!smeplugIds.length) return;
+
+    const { error: updateError } = await supabase
+      .from('data_plans')
+      .update({ provider: 'smeplug' })
+      .in('id', smeplugIds);
+    if (updateError) {
+      console.warn('Could not restore SMEPlug labels on mixed data plans:', updateError.message);
+    }
+  }, []);
 
   // Define fetchDataPlansForProvider first (before it's used)
   const fetchDataPlansForProvider = useCallback(async (provider: string) => {
     try {
       console.log('fetchDataPlansForProvider called with provider:', provider);
+      if (provider === 'plustive') {
+        await repairMislabelledPlustivePlans();
+      }
       
       // Check if provider column exists by trying to query with it
       // If it doesn't exist, fall back to fetching all plans
@@ -226,8 +300,13 @@ const DataPlans = () => {
             return (a.price || 0) - (b.price || 0);
           });
           
-          console.log('Fetched data plans (fallback):', sortedData.length, 'plans');
-          setDataPlans(sortedData);
+          const canonical = sortedData.filter((plan: any) =>
+            isCanonicalAirtimeNetwork(plan.network) &&
+            !isRetiredDataVendor(plan.provider) &&
+            planBelongsToVendor(plan, provider),
+          );
+          console.log('Fetched data plans (fallback):', canonical.length, 'plans');
+          setDataPlans(canonical);
           setLastSyncedAt(new Date());
           return;
         }
@@ -242,8 +321,13 @@ const DataPlans = () => {
         return (a.price || 0) - (b.price || 0);
       });
       
-      console.log('Fetched data plans:', sortedData.length, 'plans');
-      setDataPlans(sortedData);
+      const canonical = sortedData.filter((plan) =>
+        isCanonicalAirtimeNetwork(plan.network) &&
+        !isRetiredDataVendor(plan.provider) &&
+        planBelongsToVendor(plan, provider),
+      );
+      console.log('Fetched data plans:', canonical.length, 'plans');
+      setDataPlans(canonical);
       setLastSyncedAt(new Date());
     } catch (error: any) {
       console.error('Error fetching data plans:', error);
@@ -258,7 +342,7 @@ const DataPlans = () => {
       // Set empty array on error so UI can still render
       setDataPlans([]);
     }
-  }, [toast]);
+  }, [toast, repairMislabelledPlustivePlans]);
 
   const fetchDataPlans = useCallback(async () => {
     await fetchDataPlansForProvider(dataProvider);
@@ -277,9 +361,15 @@ const DataPlans = () => {
 
       // Apply network filter if set
       const filterToUse = networkFilter || filterNetwork;
-      const filtered = filterToUse
-        ? (data || []).filter((p: any) => normalizeNetworkTab(p.network) === normalizeNetworkTab(filterToUse))
-        : (data || []);
+      const filtered = (data || [])
+        .filter((p: any) => isCanonicalAirtimeNetwork(p.network))
+        .filter((p: any) => !isRetiredDataVendor(p.provider))
+        .filter((p: any) => planBelongsToVendor(p, dataProvider))
+        .filter((p: any) =>
+          filterToUse
+            ? normalizeNetworkTab(p.network) === normalizeNetworkTab(filterToUse)
+            : true,
+        );
 
       const sortedData = filtered.sort((a: any, b: any) => {
         if (a.network !== b.network) {
@@ -300,7 +390,7 @@ const DataPlans = () => {
       });
       setDataPlans([]);
     }
-  }, [filterNetwork, toast]);
+  }, [dataProvider, filterNetwork, toast]);
 
   const syncAllProviderPlans = useCallback(async () => {
     setIsSyncingAll(true);
@@ -390,7 +480,7 @@ const DataPlans = () => {
           provider = 'smeplug'; // Default fallback
         }
         
-        const normalizedProvider = provider === 'ebills.africa' ? 'ebills' : provider === 'flutter-wave' || provider === 'flw' ? 'flutterwave' : provider;
+        const normalizedProvider = provider === 'flutter-wave' || provider === 'flw' ? 'flutterwave' : provider;
         const validProviders: DataVendingProvider[] = ['smeplug', 'mobilenig', 'plustive'];
         const selectedProvider = validProviders.includes(normalizedProvider as DataVendingProvider)
           ? normalizedProvider as DataVendingProvider
@@ -534,6 +624,7 @@ const DataPlans = () => {
       if (error) throw error;
 
       setDataProvider(newProvider);
+      setSelectedNetwork('');
       await fetchDataPlansForProvider(newProvider);
       setFilterNetwork(null);
       setActiveNetworkTab('all');
@@ -569,7 +660,7 @@ const DataPlans = () => {
 
     setIsFetching(true);
     try {
-      const network = networks.find(n => n.id === selectedNetwork);
+      const network = visibleNetworks.find(n => n.id === selectedNetwork);
       if (!network) {
         toast({
           title: "Error",
@@ -632,7 +723,8 @@ const DataPlans = () => {
           // Process and merge plans (similar to existing logic)
           const { data: existingPlans } = await supabase
             .from('data_plans')
-            .select('id, network, plan_name, vtpass_code, smeplug_code, mobilenig_code, api_code, provider, price, size')
+            .select('id, network, plan_name, vtpass_code, smeplug_code, mobilenig_code, plustive_code, api_code, provider, price, size')
+            .eq('provider', vendor)
             .eq('network', network.name);
 
           const processedPlans = plansArray.map((plan: any) => {
@@ -692,8 +784,6 @@ const DataPlans = () => {
             } else if (vendor === 'mobilenig') {
               planObj.mobilenig_code = apiCode;
               planObj.plan_type = inferPlanType(planName, requestType);
-            } else if (vendor === 'ebills') {
-              planObj.api_code = String(apiCode);
             } else if (vendor === 'plustive') {
               planObj.plustive_code = apiCode;
               planObj.api_code = String(apiCode);
@@ -722,6 +812,7 @@ const DataPlans = () => {
           // Merge with existing plans
           for (const newPlan of processedPlans) {
             const matchingPlan = existingPlans?.find((existing: any) => {
+              if (String(existing.provider || '') !== vendor) return false;
               const networkMatch = existing.network === newPlan.network;
               const nameMatch = existing.plan_name.toLowerCase().trim() === newPlan.plan_name.toLowerCase().trim();
               const priceMatch = existing.price && newPlan.price && 
@@ -801,8 +892,7 @@ const DataPlans = () => {
         }
       }
 
-      // Refresh plans - fetch all plans regardless of provider to show newly imported ones
-      await fetchAllDataPlans(network.name);
+      await fetchDataPlansForProvider(dataProvider);
       
       setIsDialogOpen(false);
       setFilterNetwork(network.name);
@@ -837,7 +927,7 @@ const DataPlans = () => {
 
     setIsFetching(true);
     try {
-      const network = networks.find(n => n.id === selectedNetwork);
+      const network = visibleNetworks.find(n => n.id === selectedNetwork);
       if (!network) {
         toast({
           title: "Error",
@@ -1156,6 +1246,14 @@ const DataPlans = () => {
                   plan.api_code ||
                   ''
                 )
+              : dataProvider === 'plustive'
+              ? (
+                  plan.plustive_code ||
+                  plan.api_code ||
+                  plan.planId ||
+                  plan.productId ||
+                  plan.plan_id
+                )
               : (
                   plan.api_code ||
                   plan.variation_id ||
@@ -1288,7 +1386,8 @@ const DataPlans = () => {
         // First, fetch existing plans for this network to check for matches
         const { data: existingPlans } = await supabase
           .from('data_plans')
-          .select('id, network, plan_name, vtpass_code, smeplug_code, mobilenig_code, api_code, provider, vendor_price, user_price, validity, size, price')
+          .select('id, network, plan_name, vtpass_code, smeplug_code, mobilenig_code, plustive_code, api_code, provider, vendor_price, user_price, validity, size, price')
+          .eq('provider', dataProvider)
           .in('network', Array.from(new Set([network.name, normalizedNetwork])));
 
         const plansToUpsert: any[] = [];
@@ -1299,6 +1398,11 @@ const DataPlans = () => {
           // Also try to match by size if available
           const matchingPlan = existingPlans?.find(
             (existing: any) => {
+              if (String(existing.provider || '') !== dataProvider) return false;
+              const existingCode = vendorApiCode(existing, dataProvider);
+              const newCode = vendorApiCode(newPlan, dataProvider);
+              if (existingCode && newCode && existingCode === newCode) return true;
+
               const networkMatch =
                 normalizeNetworkTab(existing.network) === normalizedNetwork ||
                 existing.network === network.name;
@@ -1344,9 +1448,6 @@ const DataPlans = () => {
               }
             }
 
-            if (matchingPlan.provider !== dataProvider) {
-              updates.provider = dataProvider;
-            }
             if (normalizeNetworkTab(matchingPlan.network) !== normalizedNetwork) {
               updates.network = normalizedNetwork;
             }
@@ -1576,7 +1677,7 @@ const DataPlans = () => {
       plan_name: plan.plan_name,
       price: String(originalPrice),
       validity: plan.validity,
-      api_code: plan.api_code,
+      api_code: vendorApiCode(plan, dataProvider) || plan.api_code,
       custom_price: plan.custom_price ? String(plan.custom_price) : "",
       plan_type: plan.plan_type || "",
       size: plan.size || "",
@@ -1591,7 +1692,12 @@ const DataPlans = () => {
   };
 
   const handleEditFormChange = (field: string, value: string) => {
-    setEditForm(prev => ({ ...prev, [field]: value }));
+    setEditForm((prev) => {
+      if (field === 'custom_price') {
+        return { ...prev, custom_price: value, user_price: value || prev.user_price };
+      }
+      return { ...prev, [field]: value };
+    });
   };
 
   const updatePlan = async () => {
@@ -1667,8 +1773,14 @@ const DataPlans = () => {
         updateData.vendor_price = vendorPriceNum;
       }
       const userPriceNum = editForm.user_price.trim() ? parseFloat(editForm.user_price) : null;
-      if (userPriceNum !== null && !isNaN(userPriceNum) && userPriceNum >= 0) {
-        updateData.user_price = userPriceNum;
+      const sellingPrice = isValidCustomPrice
+        ? customPriceNum
+        : userPriceNum !== null && !isNaN(userPriceNum) && userPriceNum >= 0
+          ? userPriceNum
+          : null;
+      if (sellingPrice !== null) {
+        updateData.custom_price = sellingPrice;
+        updateData.user_price = sellingPrice;
       }
       if (editForm.vtpass_code.trim()) {
         updateData.vtpass_code = editForm.vtpass_code.trim();
@@ -1685,7 +1797,7 @@ const DataPlans = () => {
         planId: editingPlan.id,
         originalPrice: priceNum,
         customPrice: updateData.custom_price,
-        userWillPay: updateData.custom_price ?? priceNum
+        userWillPay: updateData.user_price ?? updateData.custom_price ?? priceNum
       });
       
       // Try update with all fields first
@@ -1737,15 +1849,30 @@ const DataPlans = () => {
         plan_ids: [planId]
       });
 
+      const { data: planRow } = await supabase
+        .from('data_plans')
+        .select('original_price, price, vendor_price')
+        .eq('id', planId)
+        .maybeSingle();
+      const original = Number(planRow?.original_price ?? planRow?.price ?? planRow?.vendor_price ?? 0);
+      const originalPay = Number.isFinite(original) && original > 0 ? original : null;
+
       if (error) {
-        // If RPC doesn't exist, fallback to direct update
         console.warn('RPC function not found, using direct update:', error);
         const { error: updateError } = await supabase
           .from('data_plans')
-          .update({ custom_price: null })
+          .update({
+            custom_price: null,
+            user_price: originalPay,
+          })
           .eq('id', planId);
         
         if (updateError) throw updateError;
+      } else {
+        await supabase
+          .from('data_plans')
+          .update({ user_price: originalPay, custom_price: null })
+          .eq('id', planId);
       }
 
       toast({
@@ -1830,7 +1957,8 @@ const DataPlans = () => {
       'MTN': 'bg-yellow-500',
       'Airtel': 'bg-red-500',
       'Glo': 'bg-green-500',
-      'T2': 'bg-emerald-600'
+      'T2': 'bg-emerald-600',
+      '9Mobile': 'bg-emerald-600',
     };
     return colors[network] || 'bg-gray-500';
   };
@@ -1859,6 +1987,7 @@ const DataPlans = () => {
       const query = searchQuery.trim().toLowerCase();
       plans = plans.filter((plan) =>
         plan.plan_name.toLowerCase().includes(query) ||
+        vendorApiCode(plan, dataProvider).toLowerCase().includes(query) ||
         plan.api_code?.toLowerCase().includes(query) ||
         plan.network.toLowerCase().includes(query) ||
         plan.size?.toLowerCase().includes(query)
@@ -1868,14 +1997,14 @@ const DataPlans = () => {
     if (planFilter === 'active') {
       plans = plans.filter((plan) => plan.is_active !== false);
     } else if (planFilter === 'custom_price') {
-      plans = plans.filter((plan) => !!plan.custom_price);
+      plans = plans.filter((plan) => !!(plan.user_price || plan.custom_price));
     }
 
     return plans.sort((a, b) => {
       if (a.network !== b.network) return a.network.localeCompare(b.network);
       return (a.price || 0) - (b.price || 0);
     });
-  }, [dataPlans, activeNetworkTab, filterNetwork, searchQuery, planFilter]);
+  }, [dataPlans, activeNetworkTab, filterNetwork, searchQuery, planFilter, dataProvider]);
 
   const totalPlansCount = dataPlans.length;
   const totalFilteredCount = filteredPlans.length;
@@ -1894,7 +2023,6 @@ const DataPlans = () => {
     if (normalized === 'vtpass') return 'bg-blue-50 text-blue-700 border-blue-200';
     if (normalized === 'mobilenig') return 'bg-purple-50 text-purple-700 border-purple-200';
     if (normalized === 'plustive' || normalized === 'plustiveimpact') return 'bg-teal-50 text-teal-700 border-teal-200';
-    if (normalized === 'ebills' || normalized === 'ebills.africa') return 'bg-orange-50 text-orange-700 border-orange-200';
     if (normalized === 'flutterwave') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
     return 'bg-gray-50 text-gray-700 border-gray-200';
   };
@@ -1925,7 +2053,7 @@ const DataPlans = () => {
                 <div>
                   <h1 className="text-3xl font-bold">Data Plans Management</h1>
                   <p className="text-muted-foreground">
-                    Manage and sync data plans from providers
+                    MTN, Airtel, Glo, and 9Mobile for the selected vending provider
                     {totalPlansCount > 0 ? ` · ${totalPlansCount} plan${totalPlansCount !== 1 ? 's' : ''}` : ''}
                   </p>
                   <div className="mt-2 flex items-center gap-2 text-sm bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg px-3 py-2 max-w-3xl">
@@ -1987,7 +2115,7 @@ const DataPlans = () => {
                     <DialogHeader>
                       <DialogTitle>Import Data Plans from {dataProvider.toUpperCase()}</DialogTitle>
                       <DialogDescription>
-                        Select a network to fetch and import their data plans from {dataProvider.toUpperCase()}
+                        Import plans for MTN, Airtel, Glo, or 9Mobile from {dataProvider.toUpperCase()}
                       </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
@@ -1998,7 +2126,7 @@ const DataPlans = () => {
                             <SelectValue placeholder="Choose a network" />
                           </SelectTrigger>
                           <SelectContent>
-                            {networks.map((network) => (
+                            {visibleNetworks.map((network) => (
                               <SelectItem key={network.id} value={network.id}>
                                 {normalizeNetworkTab(network.name)}
                               </SelectItem>
@@ -2049,7 +2177,7 @@ const DataPlans = () => {
                       onClick={() => handleNetworkTabChange('all')}
                       className={activeNetworkTab === 'all' ? 'bg-orange-500 hover:bg-orange-600 text-white' : ''}
                     >
-                      All Providers
+                      All networks
                       <span className="ml-2 text-xs opacity-80">({totalPlansCount} plans)</span>
                     </Button>
                   </div>
@@ -2137,9 +2265,10 @@ const DataPlans = () => {
                         </TableRow>
                       ) : (
                         paginatedPlans.map((plan) => {
-                          const effectivePrice = plan.custom_price ?? plan.original_price ?? plan.price;
                           const originalPrice = plan.original_price ?? plan.price;
-                          const hasCustomPrice = !!plan.custom_price;
+                          const customPrice = Number(plan.custom_price);
+                          const hasCustomPrice = Number.isFinite(customPrice) && customPrice > 0;
+                          const effectivePrice = hasCustomPrice ? customPrice : dataPlanUserCharge(plan);
                           const isActive = plan.is_active !== false;
 
                           return (
@@ -2155,7 +2284,7 @@ const DataPlans = () => {
                               </TableCell>
                               <TableCell className="text-right">
                                 {hasCustomPrice ? (
-                                  <span className="text-green-600 font-medium">{formatNaira(plan.custom_price!)}</span>
+                                  <span className="text-green-600 font-medium">{formatNaira(customPrice)}</span>
                                 ) : (
                                   <span className="text-muted-foreground">-</span>
                                 )}
@@ -2169,7 +2298,7 @@ const DataPlans = () => {
                               <TableCell>{plan.size || '-'}</TableCell>
                               <TableCell>
                                 <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200 font-mono">
-                                  {plan.api_code || 'N/A'}
+                                  {vendorApiCode(plan, dataProvider) || plan.api_code || 'N/A'}
                                 </Badge>
                               </TableCell>
                               <TableCell>
@@ -2443,7 +2572,7 @@ const DataPlans = () => {
                   <div className="space-y-2">
                     <Label htmlFor="edit-custom-price" className="flex items-center gap-2">
                       <DollarSign className="h-4 w-4 text-primary" />
-                      Custom Price (₦) - Legacy
+                      Custom Price (₦)
                     </Label>
                     <Input
                       id="edit-custom-price"
@@ -2456,7 +2585,7 @@ const DataPlans = () => {
                       className={editForm.custom_price ? "border-primary" : ""}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Legacy field. Use "User Price" above instead.
+                      This is the amount users pay. Leave empty to charge the original price.
                     </p>
                   </div>
                   <div className="flex items-center space-x-2">

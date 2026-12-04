@@ -3,6 +3,7 @@ export type AuthLinkParams = {
   accessToken?: string;
   refreshToken?: string;
   tokenHash?: string;
+  idToken?: string;
   type?: string;
   code?: string;
   error?: string;
@@ -15,6 +16,7 @@ const AUTH_PARAM_KEYS = [
   'refresh_token',
   'token_hash',
   'token',
+  'id_token',
   'type',
   'code',
   'error',
@@ -37,6 +39,9 @@ function readParam(
       break;
     case 'refresh_token':
       target.refreshToken = value;
+      break;
+    case 'id_token':
+      target.idToken = value;
       break;
     case 'token_hash':
     case 'token':

@@ -148,14 +148,10 @@ const PurchaseCableTv = () => {
 
         // Determine which API function to call based on vending provider
         let apiFunctionName = '';
-        if (vendingProvider === 'mobilenig') {
-          apiFunctionName = 'fetch-mobilenig-cable-packages';
-        } else if (vendingProvider === 'vtpass') {
+        if (vendingProvider === 'vtpass') {
           apiFunctionName = 'fetch-vtpass-cable-packages';
-        } else if (vendingProvider === 'ebills' || vendingProvider === 'ebills.africa') {
-          apiFunctionName = 'fetch-ebills-cable-packages';
-        } else if (vendingProvider === 'flutterwave') {
-          apiFunctionName = 'fetch-ebills-cable-packages';
+        } else {
+          apiFunctionName = 'fetch-mobilenig-cable-packages';
         }
 
         // If using a supported API provider, try fetching packages directly from API first

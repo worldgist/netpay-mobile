@@ -4,6 +4,7 @@ import { getServiceClient, getUserClient } from "../lib/supabase.js";
 import { writeAudit } from "../lib/audit.js";
 import { checkRateLimit } from "../lib/rate-limit.js";
 import { WIDGETS } from "../widgets/html.js";
+import { env } from "../env.js";
 import { naira, toolError, toolOk, type ToolContext } from "./context.js";
 
 async function getBalance(ctx: ToolContext): Promise<number> {
@@ -42,10 +43,11 @@ function confirmationResponse(params: {
       requires_pin_modal: true,
       pin_required: true,
       confirmation_id: params.confirmationId,
+      authorize_url: `${env.mcpPublicUrl}/authorize?confirmation_id=${encodeURIComponent(params.confirmationId)}`,
       title: params.title,
       summary_rows: params.summaryRows,
       pin_hint:
-        "Do NOT ask for the PIN in chat. Tell the user to enter it in the NetPay confirmation modal. The widget SHA-256-hashes the PIN and calls confirm_transaction with pin_hash only.",
+        "Do NOT ask for the PIN in chat. Tell the user to tap the 4-digit PIN on the NetPay keypad in the confirmation card. If the keypad does not work, open Authorize on NetPay.",
       ...params.extra,
     },
     widgetUri: WIDGETS.confirmation.uri,

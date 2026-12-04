@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { debitUserWallet } from "../_shared/wallet.ts";
+import { dataPlanUserCharge, dataPlanVendorCost } from "../_shared/data-plan-pricing.ts";
 import { refundPurchaseWallet } from "../_shared/purchase-refund.ts";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 
@@ -207,8 +208,8 @@ serve(async (req) => {
     // userCharged = what user pays (custom_price or original_price)
     // apiCost = what we send to VTpass API (original_price, the actual API cost)
     // adminRevenue = difference (userCharged - apiCost)
-    const userCharged = dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price;
-    const apiCost = dataPlan.original_price ?? dataPlan.price;
+    const userCharged = dataPlanUserCharge(dataPlan);
+    const apiCost = dataPlanVendorCost(dataPlan);
     const userChargedAmount = Number(userCharged) || 0;
     const apiCostAmount = Number(apiCost) || 0;
     const adminRevenue = userChargedAmount - apiCostAmount; // Can be negative if admin sets price lower than API cost

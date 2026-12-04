@@ -20,6 +20,8 @@ import { Dropdown } from '@/components/dropdown';
 import { DemoNumbersBanner } from '@/components/demo-numbers-banner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
+import { usePlatformFeeRates } from '@/hooks/use-platform-fee-rates';
+import { calculatePercentFee } from '@/lib/platform-fees';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { useVendingSettings } from '@/contexts/vending-settings-context';
 import { useServiceLogos } from '@/contexts/service-logos-context';
@@ -147,6 +149,7 @@ const FALLBACK_PLANS: ElectricityPlan[] = FALLBACK_PROVIDERS.flatMap((provider) 
 ]);
 
 export default function ElectricityScreen() {
+  const feeRates = usePlatformFeeRates();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { providers: vendingSettings } = useVendingSettings();
@@ -660,9 +663,7 @@ export default function ElectricityScreen() {
         return;
       }
     }
-    // Calculate charge fee (10% for electricity)
-    const CHARGE_FEE_RATE = 0.1;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.electricity);
     const totalAmount = purchaseAmount + chargeFee;
 
     if (totalAmount > balance) {
@@ -1697,9 +1698,7 @@ export default function ElectricityScreen() {
       {/* Confirm Payment Modal */}
       {selectedProviderLogo && (() => {
         const purchaseAmount = parseFloat(amount || '0');
-        // Calculate 10% charge fee for electricity
-        const CHARGE_FEE_RATE = 0.1;
-        const chargeFee = purchaseAmount > 0 ? Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100 : 0;
+        const chargeFee = purchaseAmount > 0 ? calculatePercentFee(purchaseAmount, feeRates.electricity) : 0;
         return (
           <ConfirmPaymentModal
             visible={showConfirmModal}

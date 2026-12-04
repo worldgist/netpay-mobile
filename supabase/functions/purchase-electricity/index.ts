@@ -12,6 +12,7 @@ import {
 import { runAfterResponse } from "../_shared/run-after-response.ts";
 import { handlePurchase as purchaseMobilenigElectricity } from "../purchase-mobilenig-electricity/handler.ts";
 import { handlePurchase as purchaseFlutterwaveElectricity } from "../purchase-flutterwave-electricity/handler.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -226,10 +227,9 @@ serve(async (req) => {
           );
         }
         
-        // Calculate 2% charge fee
-        const CHARGE_FEE_RATE = 0.02; // 2%
+        const feeRates = await loadPlatformFeeRates(supabase);
         const purchaseAmount = basePrice;
-        const chargeFee = purchaseAmount * CHARGE_FEE_RATE;
+        const chargeFee = calculatePercentFee(purchaseAmount, feeRates.electricity);
         const totalAmount = purchaseAmount + chargeFee;
 
         // Check balance

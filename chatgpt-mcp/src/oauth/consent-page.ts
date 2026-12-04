@@ -36,8 +36,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
   const logoUrl = `${siteBase}/logo.png`;
 
   const boot = {
-    supabaseUrl: env.supabaseUrl(),
-    supabaseAnonKey: env.supabaseAnonKey(),
+    signinUrl: `${env.mcpPublicUrl}/oauth/consent/signin`,
     completeUrl: `${env.mcpPublicUrl}/oauth/consent/complete`,
     params,
   };
@@ -254,6 +253,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
           <input id="password" type="password" autocomplete="current-password" placeholder="Password" />
         </div>
         <button id="signInBtn" class="primary" type="button">Sign in to continue</button>
+        <p class="note">Use the same email and password as the NetPay app. Google-only accounts: set a password in NetPay first, then connect here.</p>
       </div>
 
       <p id="error" class="error hidden"></p>
@@ -266,24 +266,26 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
   </div>
 
   <script type="application/json" id="netpay-boot">${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0/dist/umd/supabase.min.js"></script>
   <script>
     (function () {
       var boot = JSON.parse(document.getElementById("netpay-boot").textContent);
       var params = boot.params || {};
+      function chatgptHost(host) {
+        host = String(host || "").toLowerCase().replace(/^www\\./, "");
+        return host === "chatgpt.com" || host === "chat.openai.com" || host.endsWith(".chatgpt.com") || host.endsWith(".openai.com");
+      }
       function redirectAllowed(uri) {
         try {
           var u = new URL(uri);
           if (u.protocol !== "https:") return false;
-          var host = u.hostname;
-          var path = u.pathname;
-          if (host !== "chatgpt.com" && host !== "chat.openai.com" && !host.endsWith(".chatgpt.com") && !host.endsWith(".openai.com")) {
-            return false;
-          }
+          if (!chatgptHost(u.hostname)) return false;
+          var path = u.pathname.replace(/\\/+$/, "") || "/";
           return (
             path === "/connector_platform_oauth_redirect" ||
             path === "/connector/oauth/callback" ||
-            /^\\/connector\\/oauth\\/[^/]+\\/callback$/.test(path) ||
+            path.indexOf("/connector/oauth/") === 0 ||
+            path.indexOf("/oauth/") === 0 ||
+            /\\/oauth\\/callback$/.test(path) ||
             /^\\/aip\\/[^/]+\\/oauth\\/callback$/.test(path)
           );
         } catch (e) {
@@ -310,7 +312,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
       else if (!redirectAllowed(params.redirect_uri)) paramError = "This redirect_uri is not allowed for NetPay ChatGPT linking.";
       else if (params.response_type && params.response_type !== "code") paramError = "Unsupported response_type. NetPay only supports authorization code.";
       else if (!params.code_challenge) paramError = "Missing PKCE code_challenge. Restart connect from ChatGPT.";
-      else if (params.code_challenge_method !== "S256") paramError = "PKCE code_challenge_method must be S256.";
+      else if (String(params.code_challenge_method || "S256").toUpperCase() !== "S256") paramError = "PKCE code_challenge_method must be S256.";
 
       show($("boot"), false);
       show($("app"), true);
@@ -322,7 +324,6 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
         return;
       }
 
-      var supabase = window.supabase.createClient(boot.supabaseUrl, boot.supabaseAnonKey);
       var session = null;
       var busy = false;
 
@@ -384,12 +385,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
             throw new Error(payload.error_description || payload.error || "Consent failed");
           }
           var target = new URL(payload.redirect_to);
-          var hostOk =
-            target.protocol === "https:" &&
-            (target.hostname === "chatgpt.com" ||
-              target.hostname.endsWith(".chatgpt.com") ||
-              target.hostname === "chat.openai.com" ||
-              target.hostname.endsWith(".openai.com"));
+          var hostOk = target.protocol === "https:" && chatgptHost(target.hostname);
           if (!hostOk) throw new Error("OAuth redirect target rejected for safety.");
           window.location.href = payload.redirect_to;
         } catch (err) {
@@ -405,9 +401,25 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
         try {
           var email = $("email").value.trim();
           var password = $("password").value;
-          var result = await supabase.auth.signInWithPassword({ email: email, password: password });
-          if (result.error) throw result.error;
-          applySession(result.data.session);
+          if (!email || !password) throw new Error("Enter your NetPay email and password.");
+          var res = await fetch(boot.signinUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ email: email, password: password })
+          });
+          var raw = await res.text();
+          var payload = {};
+          try { payload = JSON.parse(raw); } catch (e) {
+            throw new Error("Sign-in is temporarily unavailable. Close this window and try Connect again.");
+          }
+          if (!res.ok || !payload.access_token || !payload.refresh_token) {
+            throw new Error(payload.error_description || payload.error || "Sign-in failed");
+          }
+          applySession({
+            access_token: payload.access_token,
+            refresh_token: payload.refresh_token,
+            user: { email: payload.email || email, id: "" }
+          });
           setStatus("Signed in.");
         } catch (err) {
           setError(err && err.message ? err.message : "Sign-in failed");
@@ -422,9 +434,7 @@ export function renderConsentPageHtml(query: ConsentQuery): string {
         if (e.key === "Enter") $("signInBtn").click();
       });
 
-      supabase.auth.getSession().then(function (result) {
-        applySession(result.data.session || null);
-      });
+      applySession(null);
     })();
   </script>
 </body>

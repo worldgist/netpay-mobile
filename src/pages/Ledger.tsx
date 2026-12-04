@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { formatNaira } from "@/lib/currency";
 import {
-  isLedgerCreditType,
+  isLedgerCreditEntry,
   formatLedgerTypeLabel,
   parseLedgerSummary,
   type LedgerBalanceSummary,
@@ -77,8 +77,16 @@ interface LedgerEntry {
   } | null;
 }
 
-function isCreditEntry(type: string): boolean {
-  return isLedgerCreditType(type);
+function isCreditEntry(entry: Pick<LedgerEntry, "transaction_type" | "balance_before" | "balance_after">): boolean {
+  return isLedgerCreditEntry(entry);
+}
+
+function profileFromJoin(raw: unknown): LedgerEntry["profiles"] {
+  if (!raw) return null;
+  const row = Array.isArray(raw) ? raw[0] : raw;
+  if (!row || typeof row !== "object") return null;
+  const data = row as { full_name?: string | null; email?: string | null };
+  return { full_name: data.full_name ?? null, email: data.email ?? null };
 }
 
 function formatLedgerType(type: string): string {
@@ -117,28 +125,115 @@ export default function Ledger() {
     else setLoading(true);
     setLoadingSummary(true);
 
-    try {
-      const endOfDay = new Date(dateRange.to);
-      endOfDay.setHours(23, 59, 59, 999);
+    const endOfDay = new Date(dateRange.to);
+    endOfDay.setHours(23, 59, 59, 999);
+    const startDate = dateRange.from.toISOString();
+    const endDate = endOfDay.toISOString();
 
-      const { data, error } = await supabase.functions.invoke("get-ledger-summary", {
-        body: {
-          limit: 50,
-          include_entries: true,
-          entries_limit: 1000,
-          startDate: dateRange.from.toISOString(),
-          endDate: endOfDay.toISOString(),
-          type: typeFilter === "all" ? null : typeFilter,
-        },
-      });
-      if (error) throw error;
-      if (!data?.success) {
-        throw new Error(data?.error || "Failed to load ledger");
+    const loadEntries = async (): Promise<LedgerEntry[]> => {
+      const applyFilters = <T extends { eq: Function; gte: Function; lte: Function }>(query: T) => {
+        let next = query.gte("created_at", startDate).lte("created_at", endDate);
+        if (typeFilter !== "all") {
+          next = next.eq("transaction_type", typeFilter);
+        }
+        return next;
+      };
+
+      let { data, error } = await applyFilters(
+        supabase
+          .from("user_transactions")
+          .select(`
+            id,
+            user_id,
+            amount,
+            balance_before,
+            balance_after,
+            transaction_type,
+            description,
+            reference,
+            performed_by,
+            created_at,
+            profiles:user_id (full_name, email)
+          `)
+          .order("created_at", { ascending: false })
+          .limit(1000),
+      );
+
+      if (error) {
+        const fallback = await applyFilters(
+          supabase
+            .from("user_transactions")
+            .select(`
+              id,
+              user_id,
+              amount,
+              balance_before,
+              balance_after,
+              transaction_type,
+              description,
+              reference,
+              performed_by,
+              created_at
+            `)
+            .order("created_at", { ascending: false })
+            .limit(1000),
+        );
+        if (fallback.error) throw fallback.error;
+        data = fallback.data;
+        error = null;
+
+        const userIds = [...new Set((data || []).map((row: { user_id: string }) => row.user_id).filter(Boolean))];
+        const profileMap = new Map<string, { full_name?: string | null; email?: string | null }>();
+        if (userIds.length > 0) {
+          const { data: profiles } = await supabase
+            .from("profiles")
+            .select("id, full_name, email")
+            .in("id", userIds);
+          for (const profile of profiles || []) {
+            profileMap.set(profile.id, { full_name: profile.full_name, email: profile.email });
+          }
+        }
+        return ((data || []) as LedgerEntry[]).map((row) => ({
+          ...row,
+          amount: Number(row.amount) || 0,
+          balance_before: Number(row.balance_before) || 0,
+          balance_after: Number(row.balance_after) || 0,
+          profiles: profileMap.get(row.user_id) || null,
+        }));
       }
 
-      setLedgerSummary(parseLedgerSummary(data.summary));
-      setMismatches((data.mismatches as LedgerBalanceMismatch[]) || []);
-      setEntries((data.entries as LedgerEntry[]) || []);
+      return ((data || []) as Array<LedgerEntry & { profiles?: unknown }>).map((row) => ({
+        ...row,
+        amount: Number(row.amount) || 0,
+        balance_before: Number(row.balance_before) || 0,
+        balance_after: Number(row.balance_after) || 0,
+        profiles: profileFromJoin(row.profiles),
+      }));
+    };
+
+    const loadSummary = async () => {
+      const { data, error } = await supabase.functions.invoke("get-ledger-summary", {
+        body: { limit: 50, include_entries: false },
+      });
+      if (!error && data?.success) {
+        setLedgerSummary(parseLedgerSummary(data.summary));
+        setMismatches((data.mismatches as LedgerBalanceMismatch[]) || []);
+        return;
+      }
+
+      const { data: rpcSummary, error: rpcError } = await supabase.rpc("get_ledger_balance_summary");
+      if (!rpcError && rpcSummary) {
+        setLedgerSummary(parseLedgerSummary(rpcSummary));
+      }
+    };
+
+    try {
+      const [entriesResult] = await Promise.allSettled([loadEntries(), loadSummary()]);
+      if (entriesResult.status === "fulfilled") {
+        setEntries(entriesResult.value);
+      } else {
+        throw entriesResult.reason;
+      }
     } catch (error) {
       console.error("Ledger fetch failed:", error);
       toast({
@@ -203,7 +298,7 @@ export default function Ledger() {
   const filteredEntries = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return entries.filter((entry) => {
-      const isCredit = isCreditEntry(entry.transaction_type);
+      const isCredit = isCreditEntry(entry);
       if (directionFilter === "credit" && !isCredit) return false;
       if (directionFilter === "debit" && isCredit) return false;
 
@@ -240,7 +335,7 @@ export default function Ledger() {
 
     for (const entry of filteredEntries) {
       const amount = Number(entry.amount || 0);
-      if (isCreditEntry(entry.transaction_type)) {
+      if (isCreditEntry(entry)) {
         totalCredits += amount;
         creditCount += 1;
       } else {
@@ -263,7 +358,7 @@ export default function Ledger() {
     const csv = [
       ["Date", "Reference", "User", "Email", "Type", "Description", "Debit", "Credit", "Balance Before", "Balance After", "Admin Action"].join(","),
       ...filteredEntries.map((entry) => {
-        const isCredit = isCreditEntry(entry.transaction_type);
+        const isCredit = isCreditEntry(entry);
         return [
           format(new Date(entry.created_at), "yyyy-MM-dd HH:mm:ss"),
           entry.reference || "",
@@ -336,7 +431,7 @@ export default function Ledger() {
           </header>
 
           <div className="p-6 space-y-6">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Card className="border-primary/30 bg-primary/5">
                 <CardHeader className="pb-2">
                   <CardDescription className="flex items-center gap-1">
@@ -584,14 +679,10 @@ export default function Ledger() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Date</TableHead>
-                        <TableHead>Reference</TableHead>
                         <TableHead>User</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Description</TableHead>
-                        <TableHead className="text-right text-red-600">Debit</TableHead>
-                        <TableHead className="text-right text-green-600">Credit</TableHead>
-                        <TableHead className="text-right">Bal. Before</TableHead>
-                        <TableHead className="text-right">Bal. After</TableHead>
+                        <TableHead>Details</TableHead>
+                        <TableHead className="text-right">Amount</TableHead>
+                        <TableHead className="text-right">Balance After</TableHead>
                         <TableHead>Source</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -599,27 +690,24 @@ export default function Ledger() {
                       {loading ? (
                         Array.from({ length: 8 }).map((_, i) => (
                           <TableRow key={i}>
-                            <TableCell colSpan={10}>
+                            <TableCell colSpan={6}>
                               <Skeleton className="h-8 w-full" />
                             </TableCell>
                           </TableRow>
                         ))
                       ) : filteredEntries.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={10} className="text-center py-10 text-muted-foreground">
+                          <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
                             No ledger entries found for this period
                           </TableCell>
                         </TableRow>
                       ) : (
                         paginatedEntries.map((entry) => {
-                          const isCredit = isCreditEntry(entry.transaction_type);
+                          const isCredit = isCreditEntry(entry);
                           return (
                             <TableRow key={entry.id}>
                               <TableCell className="text-sm whitespace-nowrap">
                                 {format(new Date(entry.created_at), "MMM d, yyyy HH:mm")}
-                              </TableCell>
-                              <TableCell className="font-mono text-xs max-w-[100px] truncate">
-                                {entry.reference || entry.id.slice(0, 8)}
                               </TableCell>
                               <TableCell>
                                 <div className="font-medium text-sm">{entry.profiles?.full_name || "User"}</div>
@@ -627,22 +715,21 @@ export default function Ledger() {
                                   <div className="text-xs text-muted-foreground">{entry.profiles.email}</div>
                                 )}
                               </TableCell>
-                              <TableCell>
-                                <Badge variant="outline">{formatLedgerType(entry.transaction_type)}</Badge>
+                              <TableCell className="min-w-[180px]">
+                                <div className="flex items-center gap-2">
+                                  <Badge variant="outline">{formatLedgerType(entry.transaction_type)}</Badge>
+                                </div>
+                                <div className="text-sm truncate max-w-[280px]" title={entry.description || undefined}>
+                                  {entry.description || "—"}
+                                </div>
+                                <div className="font-mono text-xs text-muted-foreground truncate max-w-[280px]">
+                                  {entry.reference || entry.id.slice(0, 8)}
+                                </div>
                               </TableCell>
-                              <TableCell className="text-sm max-w-[180px] truncate">
-                                {entry.description || "—"}
+                              <TableCell className={`text-right font-medium whitespace-nowrap ${isCredit ? "text-green-600" : "text-red-600"}`}>
+                                {isCredit ? "+" : "−"}{formatNaira(entry.amount)}
                               </TableCell>
-                              <TableCell className="text-right font-medium text-red-600">
-                                {!isCredit ? formatNaira(entry.amount) : "—"}
-                              </TableCell>
-                              <TableCell className="text-right font-medium text-green-600">
-                                {isCredit ? formatNaira(entry.amount) : "—"}
-                              </TableCell>
-                              <TableCell className="text-right text-sm text-muted-foreground">
-                                {formatNaira(entry.balance_before)}
-                              </TableCell>
-                              <TableCell className="text-right text-sm font-medium">
+                              <TableCell className="text-right text-sm font-medium whitespace-nowrap">
                                 {formatNaira(entry.balance_after)}
                               </TableCell>
                               <TableCell>

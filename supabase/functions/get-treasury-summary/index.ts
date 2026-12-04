@@ -7,7 +7,7 @@ import {
   requireAdmin,
 } from "../_shared/admin-auth.ts";
 import { fetchSmeplugWalletBalance } from "../_shared/smeplug-balance.ts";
-import { flutterwaveJson } from "../_shared/flutterwave-http.ts";
+import { fetchWithTimeout } from "../_shared/http-client.ts";
 import { getPairgateWalletBalance, PairgateApiError } from "../_shared/pairgate-api.ts";
 
 type VendorKey = "smeplug" | "plustive" | "mobilenig" | "pairgate";
@@ -33,9 +33,36 @@ function startOfUtcDay(d = new Date()): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0));
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function parseSum(data: unknown): number {
+  if (Array.isArray(data) && data[0] && typeof data[0] === "object") {
+    const row = data[0] as Record<string, unknown>;
+    return num(row.sum ?? row.revenue_amount ?? row.amount);
+  }
+  if (data && typeof data === "object") {
+    const row = data as Record<string, unknown>;
+    return num(row.sum ?? row.revenue_amount ?? row.amount);
+  }
+  return 0;
+}
+
 function resolveRange(preset: string, startDate?: string, endDate?: string): { start: string; end: string; label: string } {
   const now = new Date();
-  const end = endDate ? new Date(endDate) : now;
+  const parsedEnd = endDate ? new Date(endDate) : new Date(now.getTime());
+  const end = Number.isNaN(parsedEnd.getTime()) ? new Date(now.getTime()) : parsedEnd;
   let start: Date;
   let label = preset || "today";
 
@@ -62,9 +89,11 @@ function resolveRange(preset: string, startDate?: string, endDate?: string): { s
       label = "last_month";
       break;
     }
-    case "custom":
-      start = startDate ? new Date(startDate) : startOfUtcDay(now);
+    case "custom": {
+      const parsedStart = startDate ? new Date(startDate) : startOfUtcDay(now);
+      start = Number.isNaN(parsedStart.getTime()) ? startOfUtcDay(now) : parsedStart;
       break;
+    }
     case "today":
     default:
       start = startOfUtcDay(now);
@@ -178,6 +207,7 @@ serve(async (req) => {
         "treasury_low_balance_threshold",
         "treasury_liquidity_thresholds",
         "treasury_vendor_thresholds",
+        "treasury_pairgate_balance_cache",
       ]);
 
     const settingsMap = new Map<string, unknown>();
@@ -202,19 +232,13 @@ serve(async (req) => {
     if (ledgerError) {
       console.error("get_ledger_balance_summary:", ledgerError);
     }
-    const mismatchCount = num((ledgerSummary as { mismatch_count?: number })?.mismatch_count);
-    if (mismatchCount > 0) {
-      await supabase.rpc("sync_profile_balances_from_ledger");
-      const refreshed = await supabase.rpc("get_ledger_balance_summary");
-      if (!refreshed.error && refreshed.data) ledgerSummary = refreshed.data;
-    }
-
     const { data: mismatches } = await supabase.rpc("get_ledger_balance_mismatches", { p_limit: 20 });
     const { count: walletCount } = await supabase
       .from("profiles")
       .select("id", { count: "exact", head: true });
-    const { data: profileBalances } = await supabase.from("profiles").select("balance");
-    const profileBalanceTotal = (profileBalances || []).reduce((s, r) => s + num(r.balance), 0);
+    const profileBalanceTotal = num(
+      (ledgerSummary as { total_profile_balance?: number })?.total_profile_balance,
+    );
 
     const customerLiability = num(
       (ledgerSummary as { total_ledger_liability?: number })?.total_ledger_liability,
@@ -284,15 +308,13 @@ serve(async (req) => {
 
     const { data: allTimeRevenueRows } = await supabase
       .from("platform_revenue")
-      .select("revenue_amount")
+      .select("revenue_amount.sum()")
       .eq("transaction_status", "completed");
     const { data: allTimeFees } = await supabase
       .from("user_transactions")
-      .select("amount")
+      .select("amount.sum()")
       .eq("transaction_type", "funding_fee");
-    const allTimeRevenue =
-      (allTimeRevenueRows || []).reduce((s, r) => s + num(r.revenue_amount), 0) +
-      (allTimeFees || []).reduce((s, r) => s + num(r.amount), 0);
+    const allTimeRevenue = parseSum(allTimeRevenueRows) + parseSum(allTimeFees);
 
     const purchaseTables = [
       "airtime_transactions",
@@ -328,24 +350,48 @@ serve(async (req) => {
     }
 
     // Balances: Flutterwave (bank/gateway) + vending vendors
+    const vendorTimeoutMs = 8_000;
+    const unconfiguredFlutterwave = {
+      key: "flutterwave" as const,
+      configured: false,
+      amount: null as number | null,
+      ledger: null as number | null,
+    };
     const balanceFetches = await Promise.allSettled([
-      (async () => {
+      withTimeout((async () => {
         const { resolveFlutterwaveSecretKey } = await import("../_shared/flutterwave-secrets.ts");
         const secretKey = await resolveFlutterwaveSecretKey();
-        if (!secretKey) return { key: "flutterwave" as const, configured: false, amount: null as number | null, ledger: null as number | null };
-        const balanceData = await flutterwaveJson(secretKey, "/balances/NGN", { method: "GET" });
+        if (!secretKey) return unconfiguredFlutterwave;
+        const response = await fetchWithTimeout(
+          "https://api.flutterwave.com/v3/balances/NGN",
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              Accept: "application/json",
+            },
+          },
+          vendorTimeoutMs,
+        );
+        const text = await response.text();
+        let balanceData: { data?: { available_balance?: unknown; ledger_balance?: unknown } } = {};
+        try {
+          balanceData = text ? JSON.parse(text) : {};
+        } catch {
+          return { key: "flutterwave" as const, configured: true, amount: null as number | null, ledger: null as number | null };
+        }
         const available = num(balanceData?.data?.available_balance ?? balanceData?.data?.ledger_balance);
         const ledger = num(balanceData?.data?.ledger_balance, available);
         return { key: "flutterwave" as const, configured: true, amount: available, ledger };
-      })(),
-      (async () => {
+      })(), vendorTimeoutMs, { ...unconfiguredFlutterwave, configured: true }),
+      withTimeout((async () => {
         const { resolveSmeplugSecretKey } = await import("../_shared/vendor-secrets.ts");
         const key = await resolveSmeplugSecretKey();
         if (!key) return { key: "smeplug" as const, configured: false, amount: null as number | null };
         const result = await fetchSmeplugWalletBalance(key);
         return { key: "smeplug" as const, configured: true, amount: result.balance };
-      })(),
-      (async () => {
+      })(), vendorTimeoutMs, { key: "smeplug" as const, configured: true, amount: null as number | null }),
+      withTimeout((async () => {
         try {
           const { getPlustiveBalance } = await import("../_shared/plustive-api.ts");
           const balance = await getPlustiveBalance();
@@ -357,8 +403,8 @@ serve(async (req) => {
           }
           throw error;
         }
-      })(),
-      (async () => {
+      })(), vendorTimeoutMs, { key: "plustive" as const, configured: true, amount: null as number | null }),
+      withTimeout((async () => {
         try {
           const { getMobilenigBalance } = await import("../_shared/mobilenig-api.ts");
           const balance = await getMobilenigBalance();
@@ -370,19 +416,46 @@ serve(async (req) => {
           }
           throw error;
         }
-      })(),
-      (async () => {
+      })(), vendorTimeoutMs, { key: "mobilenig" as const, configured: true, amount: null as number | null }),
+      withTimeout((async () => {
+        const cachedRaw = settingsMap.get("treasury_pairgate_balance_cache");
+        const cached =
+          cachedRaw && typeof cachedRaw === "object"
+            ? cachedRaw as { amount?: number; synced_at?: string }
+            : null;
+        const cachedAmount = cached != null ? num(cached.amount, Number.NaN) : Number.NaN;
+        const hasCache = Number.isFinite(cachedAmount);
+
         try {
           const balance = await getPairgateWalletBalance();
+          await supabase.from("app_settings").upsert(
+            {
+              setting_key: "treasury_pairgate_balance_cache",
+              setting_value: { amount: balance, synced_at: new Date().toISOString() },
+              setting_category: "system",
+              description: "Last successful PairGate wallet balance for treasury",
+            },
+            { onConflict: "setting_key" },
+          );
           return { key: "pairgate" as const, configured: true, amount: balance };
         } catch (error) {
           const syncError =
             error instanceof PairgateApiError
-              ? error.httpStatus
-                ? `PairGate API returned HTTP ${error.httpStatus}.`
-                : error.message
+              ? error.httpStatus === 429
+                ? "PairGate rate-limited this request."
+                : error.httpStatus
+                  ? `PairGate API returned HTTP ${error.httpStatus}.`
+                  : error.message
               : "PairGate balance lookup failed; check Edge Function logs.";
           console.error("PairGate treasury balance lookup failed:", syncError);
+          if (hasCache) {
+            return {
+              key: "pairgate" as const,
+              configured: true,
+              amount: cachedAmount,
+              syncError: `${syncError} Showing last synced balance.`,
+            };
+          }
           return {
             key: "pairgate" as const,
             configured: !/not configured|missing/i.test(syncError),
@@ -390,7 +463,27 @@ serve(async (req) => {
             syncError,
           };
         }
-      })(),
+      })(), vendorTimeoutMs, (() => {
+        const cachedRaw = settingsMap.get("treasury_pairgate_balance_cache");
+        const cachedAmount =
+          cachedRaw && typeof cachedRaw === "object"
+            ? num((cachedRaw as { amount?: number }).amount, Number.NaN)
+            : Number.NaN;
+        if (Number.isFinite(cachedAmount)) {
+          return {
+            key: "pairgate" as const,
+            configured: true,
+            amount: cachedAmount,
+            syncError: "PairGate balance lookup timed out. Showing last synced balance.",
+          };
+        }
+        return {
+          key: "pairgate" as const,
+          configured: true,
+          amount: null as number | null,
+          syncError: "PairGate balance lookup timed out.",
+        };
+      })()),
     ]);
 
     let flutterwaveAvailable: number | null = null;

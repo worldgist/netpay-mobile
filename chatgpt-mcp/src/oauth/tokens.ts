@@ -276,6 +276,36 @@ export type AuthedSession = {
   mcpJti: string;
 };
 
+export async function sessionForUserId(userId: string): Promise<AuthedSession> {
+  const db = getServiceClient();
+  const { data: row, error } = await db
+    .from("chatgpt_oauth_tokens")
+    .select("*")
+    .eq("user_id", userId)
+    .is("revoked_at", null)
+    .gt("refresh_expires_at", new Date().toISOString())
+    .order("refresh_expires_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !row) {
+    throw new AuthError("invalid_token", "No active ChatGPT session for this account");
+  }
+  const supabaseRefresh = decryptSecret(row.encrypted_supabase_refresh);
+  const session = await refreshSupabaseSession(supabaseRefresh);
+  if (session.refresh_token !== supabaseRefresh) {
+    await db
+      .from("chatgpt_oauth_tokens")
+      .update({ encrypted_supabase_refresh: encryptSecret(session.refresh_token) })
+      .eq("id", row.id);
+  }
+  return {
+    userId,
+    clientId: String(row.client_id || "chatgpt"),
+    accessToken: session.access_token,
+    mcpJti: String(row.access_jti_hash || ""),
+  };
+}
+
 export async function resolveBearerSession(authorizationHeader?: string): Promise<AuthedSession> {
   if (!authorizationHeader?.startsWith("Bearer ")) {
     throw new AuthError("missing_token", "Authorization Bearer token required");

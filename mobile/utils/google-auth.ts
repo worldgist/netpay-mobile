@@ -13,8 +13,25 @@ const PENDING_REFERRAL_KEY = 'pending_oauth_referral_code';
 const SESSION_KEY = 'supabase_session';
 const EMAIL_KEY = 'supabase_email';
 
+async function completeGoogleIdToken(idToken: string): Promise<{ error?: string }> {
+  const { data, error } = await supabase.auth.signInWithIdToken({
+    provider: 'google',
+    token: idToken,
+  });
+  stripSensitiveAuthParamsFromUrl();
+  if (error || !data.session) {
+    return { error: error?.message || 'Unable to complete Google sign-in.' };
+  }
+  await persistAuthSession(data.session);
+  return {};
+}
+
 export function getGoogleOAuthRedirectTo(): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'netppay.com') {
+      return 'https://www.netppay.com/auth/callback';
+    }
     return `${window.location.origin}/auth/callback`;
   }
   // Standalone: netpay://auth/callback — Expo Go: exp://…/--/auth/callback
@@ -93,6 +110,10 @@ export async function completeOAuthFromUrl(url: string): Promise<{ error?: strin
     };
   }
 
+  if (params.idToken) {
+    return completeGoogleIdToken(params.idToken);
+  }
+
   if (params.code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
     stripSensitiveAuthParamsFromUrl();
@@ -147,6 +168,7 @@ export async function signInWithGoogle(options?: {
         provider: 'google',
         options: {
           redirectTo,
+          skipBrowserRedirect: true,
           queryParams: {
             access_type: 'offline',
             prompt: 'select_account',
@@ -159,10 +181,9 @@ export async function signInWithGoogle(options?: {
       if (!data?.url) {
         return { error: 'Google sign-in URL was not returned.' };
       }
-      // Browser navigates away; callback route finishes the session.
-      if (typeof window !== 'undefined') {
-        window.location.assign(data.url);
-      }
+      // Wait a tick so PKCE code_verifier is flushed to localStorage before leaving the page.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      window.location.assign(data.url);
       return {};
     }
 
@@ -209,6 +230,8 @@ export async function signInWithGoogle(options?: {
 export const GOOGLE_OAUTH_DASHBOARD_REDIRECTS = [
   siteUrl('/auth/callback'),
   'https://www.netppay.com/auth/callback',
+  'https://netppay.com/auth/callback',
+  'http://localhost:8082/auth/callback',
   'http://localhost:8081/auth/callback',
   'netpay://auth/callback',
 ];

@@ -8,6 +8,7 @@ import {
 } from "../_shared/education-pin-email.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
 import { runAfterResponse } from "../_shared/run-after-response.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -256,9 +257,8 @@ serve(async (req) => {
     const balanceBefore = Number(profile.balance) || 0;
     const isDemoUser = profile.email === 'demo@netppay.com';
 
-    // Calculate total amount (purchase amount + 7% charge fee)
-    const CHARGE_FEE_RATE = 0.07; // 7% charge fee
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const feeRates = await loadPlatformFeeRates(supabaseClient);
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.education);
     const totalAmount = purchaseAmount + chargeFee;
 
     // Check balance

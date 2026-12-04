@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -17,6 +17,11 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { toast as sonnerToast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  isCanonicalAirtimeNetwork,
+  pickCanonicalAirtimeProviders,
+  type AirtimeVendingProvider,
+} from "@/lib/airtime-networks";
 
 interface AirtimeProvider {
   id: string;
@@ -28,8 +33,6 @@ interface AirtimeProvider {
   is_active: boolean;
   created_at: string;
 }
-
-type AirtimeVendingProvider = 'smeplug' | 'mobilenig' | 'plustive';
 
 const AIRTIME_PROVIDER_LABELS: Record<AirtimeVendingProvider, string> = {
   smeplug: 'SMEPLUG',
@@ -57,6 +60,10 @@ const AirtimeProviders = () => {
   const [airtimeProvider, setAirtimeProvider] = useState<AirtimeVendingProvider>('smeplug');
   const [isUpdatingProvider, setIsUpdatingProvider] = useState(false);
   const queryClient = useQueryClient();
+  const visibleProviders = useMemo(
+    () => pickCanonicalAirtimeProviders(providers, airtimeProvider),
+    [providers, airtimeProvider],
+  );
   const [form, setForm] = useState({
     network_name: "",
     api_code: "",
@@ -87,11 +94,9 @@ const AirtimeProviders = () => {
         currentProvider = String((settingValue as { provider?: string }).provider || '').trim().toLowerCase();
       }
 
-      const normalized = currentProvider === 'ebills.africa'
-        ? 'ebills'
-        : currentProvider === 'flutter-wave' || currentProvider === 'flw'
-          ? 'flutterwave'
-          : currentProvider;
+      const normalized = currentProvider === 'flutter-wave' || currentProvider === 'flw'
+        ? 'flutterwave'
+        : currentProvider;
       if (normalized && VALID_AIRTIME_PROVIDERS.includes(normalized as AirtimeVendingProvider)) {
         setAirtimeProvider(normalized as AirtimeVendingProvider);
       } else {
@@ -388,7 +393,11 @@ const AirtimeProviders = () => {
         return;
       }
 
-      const providersToInsert = providersArray.map((provider: any) => ({
+      const providersToInsert = providersArray
+        .filter((provider: { network?: string; name?: string }) =>
+          isCanonicalAirtimeNetwork(String(provider.network || provider.name || '')),
+        )
+        .map((provider: any) => ({
         network_name: provider.network || provider.name || 'Unknown',
         api_code: String(provider.network_id ?? provider.code ?? provider.api_code ?? provider.id ?? ''),
         min_amount: parseFloat(provider.min_amount) || 50,
@@ -408,7 +417,7 @@ const AirtimeProviders = () => {
 
       toast({
         title: "Success",
-        description: `Imported ${providersToInsert.length} airtime providers from SMEPLUG`,
+        description: `Imported ${providersToInsert.length} networks (MTN, Airtel, Glo, 9Mobile) from SMEPLUG`,
       });
     } catch (error: any) {
       console.error('Error fetching providers from API:', error);
@@ -516,7 +525,9 @@ const AirtimeProviders = () => {
               <div className="flex-1 flex justify-between items-center">
                 <div>
                   <h1 className="text-3xl font-bold">Airtime Providers Management</h1>
-                  <p className="text-muted-foreground">Manage airtime network providers and commissions</p>
+                  <p className="text-muted-foreground">
+                    MTN, Airtel, Glo, and 9Mobile for the selected vending provider
+                  </p>
                 </div>
                 <div className="flex items-center gap-4">
                   <div className="flex items-center gap-2">
@@ -551,7 +562,7 @@ const AirtimeProviders = () => {
                       <DialogHeader>
                         <DialogTitle>Import Airtime Network Providers</DialogTitle>
                         <DialogDescription>
-                          Import network providers (MTN, Airtel, Glo, 9Mobile) with their API codes
+                          Import only the four GSM networks (MTN, Airtel, Glo, 9Mobile) for the selected vending provider.
                         </DialogDescription>
                       </DialogHeader>
                       <div className="space-y-4 py-4">
@@ -705,13 +716,11 @@ const AirtimeProviders = () => {
               <CardHeader>
                 <CardTitle>Airtime Providers</CardTitle>
                 <CardDescription>
-                  {airtimeProvider === 'plustive'
-                      ? 'Configure Plustive airtime networks. Import networks from Plustive or enter a network ID manually.'
-                      : 'Configure airtime providers and their commission rates'}
+                  Showing MTN, Airtel, Glo, and 9Mobile for {AIRTIME_PROVIDER_LABELS[airtimeProvider]}. Extra imported networks are hidden.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {providers.length > 0 ? (
+                {visibleProviders.length > 0 ? (
                   <div className="rounded-md border">
                     <Table>
                       <TableHeader>
@@ -726,7 +735,7 @@ const AirtimeProviders = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {providers.map((provider) => (
+                        {visibleProviders.map((provider) => (
                           <TableRow key={provider.id}>
                             <TableCell className="font-medium">{provider.network_name}</TableCell>
                             <TableCell className="font-mono text-sm">{provider.api_code}</TableCell>
@@ -763,7 +772,9 @@ const AirtimeProviders = () => {
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center py-16">
-                    <p className="text-muted-foreground mb-4">No airtime providers found</p>
+                    <p className="text-muted-foreground mb-4">
+                      No MTN, Airtel, Glo, or 9Mobile networks found for {AIRTIME_PROVIDER_LABELS[airtimeProvider]}
+                    </p>
                     <Button onClick={() => setIsAddDialogOpen(true)}>
                       <Plus className="mr-2 h-4 w-4" />
                       Add Provider

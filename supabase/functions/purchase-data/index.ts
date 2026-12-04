@@ -17,6 +17,7 @@ import { handlePurchase as purchaseFlutterwaveData } from "../purchase-flutterwa
 import { handlePurchase as purchasePlustiveData } from "../purchase-plustive-data/handler.ts";
 import { getFlutterwaveSecretKeyFromEnv } from "../_shared/flutterwave-secrets.ts";
 import { getPlustiveApiKeyFromEnv } from "../_shared/vendor-secrets.ts";
+import { dataPlanUserCharge } from "../_shared/data-plan-pricing.ts";
 
 function normalizeDataNetworkKey(value: string): string {
   let key = value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -145,7 +146,7 @@ serve(async (req) => {
 
       const reference = purchaseReference(req, requestBody, `DATA-${Date.now()}-${user.id.slice(0, 8)}`);
       const planName = dataPlan?.plan_name || 'Data Plan';
-      const planAmount = dataPlan?.price || 0;
+      const planAmount = dataPlanUserCharge(dataPlan);
 
       // Check balance
       const balanceBefore = Number(profile.balance) || 0;

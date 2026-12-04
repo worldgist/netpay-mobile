@@ -97,8 +97,16 @@ export function parseUserBalanceReconcileDetail(raw: unknown): UserBalanceReconc
   };
 }
 
+function unwrapRecord(raw: unknown): Record<string, unknown> {
+  if (Array.isArray(raw)) {
+    const first = raw[0];
+    return first && typeof first === "object" ? (first as Record<string, unknown>) : {};
+  }
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+}
+
 export function parseLedgerSummary(raw: unknown): LedgerBalanceSummary {
-  const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const data = unwrapRecord(raw);
   return {
     total_ledger_liability: Number(data.total_ledger_liability) || 0,
     total_profile_balance: Number(data.total_profile_balance) || 0,
@@ -107,6 +115,19 @@ export function parseLedgerSummary(raw: unknown): LedgerBalanceSummary {
     users_with_ledger: Number(data.users_with_ledger) || 0,
     total_users: Number(data.total_users) || 0,
   };
+}
+
+export function isLedgerCreditEntry(entry: {
+  transaction_type?: string | null;
+  balance_before?: number | string | null;
+  balance_after?: number | string | null;
+}): boolean {
+  const before = Number(entry.balance_before);
+  const after = Number(entry.balance_after);
+  if (Number.isFinite(before) && Number.isFinite(after) && Math.abs(after - before) > 0.009) {
+    return after > before;
+  }
+  return isLedgerCreditType(String(entry.transaction_type || ""));
 }
 
 const LEDGER_BALANCE_TOLERANCE = 0.009;

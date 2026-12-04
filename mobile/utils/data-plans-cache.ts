@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const CACHE_KEY = '@netpay_data_plans_v1';
+const CACHE_KEY = '@netpay_data_plans_v2';
 
 export type CachedDataPlan = {
   id: string;
@@ -11,6 +11,8 @@ export type CachedDataPlan = {
   apiCode: string;
   custom_price?: number | null;
   original_price?: number | null;
+  user_price?: number | null;
+  vendor_price?: number | null;
 };
 
 type CachedDataPlans = {

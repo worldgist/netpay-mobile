@@ -37,6 +37,12 @@ verify_jwt = true
 [functions.admin-assign-admin-tasks]
 verify_jwt = true
 
+[functions.admin-manage-staff]
+verify_jwt = true
+
+[functions.admin-manage-compliance]
+verify_jwt = true
+
 [functions.admin-verify-user]
 verify_jwt = true
 
@@ -143,6 +149,12 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.fetch-pairgate-betting-providers]
+verify_jwt = true
+
+[functions.verify-pairgate-betting-customer]
+verify_jwt = true
+
+[functions.purchase-pairgate-betting]
 verify_jwt = true
 
 [functions.process-pending-ebills-transactions]

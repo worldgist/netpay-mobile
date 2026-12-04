@@ -16,18 +16,41 @@ export type OAuthClient = {
  */
 const DEFAULT_REDIRECT_ALLOWLIST = [
   "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://chatgpt.com/connector/oauth/*",
   "https://chatgpt.com/connector/oauth/*/callback",
   "https://chatgpt.com/connector/oauth/callback",
   "https://chatgpt.com/aip/*/oauth/callback",
+  "https://chatgpt.com/oauth/*",
   "https://chat.openai.com/aip/*/oauth/callback",
   "https://chat.openai.com/connector_platform_oauth_redirect",
+  "https://chat.openai.com/connector/oauth/*",
 ];
 
 function globalRedirectAllowlist(): string[] {
   return [...env.chatgptRedirectUris(), ...DEFAULT_REDIRECT_ALLOWLIST];
 }
 
+function chatgptOAuthPathAllowed(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/connector_platform_oauth_redirect") return true;
+  if (path === "/connector/oauth/callback") return true;
+  if (path.startsWith("/connector/oauth/")) return true;
+  if (/^\/aip\/[^/]+\/oauth\/callback$/.test(path)) return true;
+  if (path.startsWith("/oauth/") && path !== "/oauth") return true;
+  return false;
+}
+
 export function isRedirectGloballyAllowed(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "chatgpt.com" || host === "chat.openai.com") {
+      if (chatgptOAuthPathAllowed(url.pathname)) return true;
+    }
+  } catch {
+    return false;
+  }
   return globalRedirectAllowlist().some((pattern) => matchRedirect(pattern, uri));
 }
 
@@ -68,27 +91,45 @@ export async function resolveCimdClient(clientId: string): Promise<OAuthClient |
     return null;
   }
 
-  const response = await fetch(clientId, {
-    headers: { Accept: "application/json" },
-    redirect: "follow",
-  });
-  if (!response.ok) return null;
-  const doc = (await response.json()) as {
-    client_id?: string;
-    client_name?: string;
-    redirect_uris?: string[];
-  };
-  const redirectUris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris.map(String) : [];
-  if (!redirectUris.length) return null;
-  const allowed = redirectUris.filter(isRedirectGloballyAllowed);
-  if (!allowed.length) return null;
+  try {
+    const response = await fetch(clientId, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "NetPay-MCP/1.0 (OAuth CIMD)",
+      },
+      redirect: "follow",
+    });
+    if (!response.ok) return null;
+    const text = await response.text();
+    let doc: {
+      client_id?: string;
+      client_name?: string;
+      redirect_uris?: string[];
+    };
+    try {
+      doc = JSON.parse(text) as {
+        client_id?: string;
+        client_name?: string;
+        redirect_uris?: string[];
+      };
+    } catch {
+      // ChatGPT CIMD URLs often return HTML to datacenter fetches. Fall back to allowlisted redirect.
+      return null;
+    }
+    const redirectUris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris.map(String) : [];
+    if (!redirectUris.length) return null;
+    const allowed = redirectUris.filter(isRedirectGloballyAllowed);
+    if (!allowed.length) return null;
 
-  return {
-    client_id: doc.client_id || clientId,
-    redirect_uris: allowed,
-    client_name: doc.client_name || "ChatGPT",
-    cimd: true,
-  };
+    return {
+      client_id: doc.client_id || clientId,
+      redirect_uris: allowed,
+      client_name: doc.client_name || "ChatGPT",
+      cimd: true,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -27,6 +27,9 @@ export function toolOk(params: {
     structuredContent: params.structured,
     _meta: params.widgetUri
       ? {
+          "openai/outputTemplate": params.widgetUri,
+          "openai/widgetAccessible": true,
+          "openai/resultCanProduceWidget": true,
           ui: { resourceUri: params.widgetUri },
         }
       : undefined,

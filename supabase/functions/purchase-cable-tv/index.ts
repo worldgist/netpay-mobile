@@ -11,6 +11,7 @@ import { runAfterResponse } from "../_shared/run-after-response.ts";
 import { handlePurchase as purchaseFlutterwaveCable } from "../purchase-flutterwave-cable/handler.ts";
 import { handlePurchase as purchaseEbillsCable } from "../purchase-ebills-cable/handler.ts";
 import { handlePurchase as purchaseVtpassCable } from "../purchase-vtpass-cable/handler.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -305,10 +306,9 @@ serve(async (req) => {
     const isDemoUser = profile.email === 'demo@netppay.com';
     const basePrice = Number(plan.custom_price || plan.original_price || plan.price || 0);
     
-    // Calculate 2% charge fee
-    const CHARGE_FEE_RATE = 0.02; // 2%
+    const feeRates = await loadPlatformFeeRates(supabase);
     const purchaseAmount = basePrice;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.cable);
     const totalAmount = purchaseAmount + chargeFee;
 
     // For demo users, return mock successful response

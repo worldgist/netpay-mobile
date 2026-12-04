@@ -46,6 +46,7 @@ VALUES (
 )
 ON CONFLICT (setting_key) DO NOTHING;
 
+DROP POLICY IF EXISTS "Public can view Expo landing footer content" ON public.app_settings;
 CREATE POLICY "Public can view Expo landing footer content"
 ON public.app_settings
 FOR SELECT

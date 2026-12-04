@@ -66,12 +66,23 @@ serve(async (req) => {
     // Handle both possible response structures
     const networksData = data.networks || (data.data && data.data.networks);
     
+    const canonicalNetwork = (name: string) => {
+      const key = name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (key.includes('MTN')) return 'MTN';
+      if (key.includes('AIRTEL')) return 'Airtel';
+      if (key.includes('GLO')) return 'Glo';
+      if (key.includes('9MOBILE') || key.includes('ETISALAT') || key === 'T2') return '9Mobile';
+      return null;
+    };
+
     if (networksData) {
       const entries = Object.entries(networksData);
       for (const [network_id, name] of entries) {
+        const displayName = canonicalNetwork(String(name));
+        if (!displayName) continue;
         networksArray.push({
           id: network_id,
-          name: String(name),
+          name: displayName,
           network_id: network_id
         });
       }

@@ -109,7 +109,27 @@ export default function TransactionDetails() {
             throw new Error('Invalid transaction type');
         }
 
-        const { data, error } = await query;
+        let { data, error } = await query;
+
+        if ((error || !data) && type === 'data' && id) {
+          const ledger = await supabase
+            .from('user_transactions')
+            .select('*')
+            .eq('id', id)
+            .eq('user_id', session.user.id)
+            .maybeSingle();
+          if (!ledger.error && ledger.data) {
+            const description = String(ledger.data.description || '');
+            const planName = description.replace(/^data purchase\s*(\([^)]*\))?\s*[-–—]?\s*/i, '').trim() || description;
+            data = {
+              ...ledger.data,
+              plan_name: planName,
+              network: planName,
+              status: 'success',
+            };
+            error = null;
+          }
+        }
 
         if (error) throw error;
         if (!data) throw new Error('Transaction not found');

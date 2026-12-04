@@ -8,6 +8,7 @@ import {
   shouldProcessPayvesselEvent,
   verifyPayvesselWebhook,
 } from "../_shared/payvessel-webhook.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 import {
   buildPayvesselEventId,
   claimWebhookEvent,
@@ -21,18 +22,8 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// Funding fee configuration
-const FUNDING_FEE_PERCENTAGE = 0.05; // 5% fee (e.g., ₦50 for ₦1000 funding)
-const MIN_FUNDING_FEE = 10; // Minimum fee of ₦10
-
-/**
- * Calculate funding fee based on amount
- * Charges 5% of funding amount (e.g., ₦50 for ₦1000)
- * Minimum fee is ₦10
- */
-const calculateFundingFee = (amount: number): number => {
-  const percentageFee = amount * FUNDING_FEE_PERCENTAGE;
-  return Math.max(MIN_FUNDING_FEE, Math.round(percentageFee * 100) / 100); // Round to 2 decimal places
+const calculateFundingFee = (amount: number, rate: number, min: number): number => {
+  return calculatePercentFee(amount, rate, min);
 };
 
 serve(async (req) => {
@@ -408,7 +399,8 @@ serve(async (req) => {
     // Authoritative balance from ledger (latest balance_after)
     const currentBalance = await getUserLedgerBalance(supabaseClient, virtualAccount.user_id);
     const creditAmount = amountValue;
-    const fundingFee = calculateFundingFee(creditAmount);
+    const feeRates = await loadPlatformFeeRates(supabaseClient);
+    const fundingFee = calculateFundingFee(creditAmount, feeRates.funding, feeRates.funding_min_ngn);
     const netCreditAmount = creditAmount - fundingFee;
 
     console.log(`Processing funding:`);

@@ -9,6 +9,7 @@ import {
   EBillsDataError,
 } from "../_shared/ebills-api.ts";
 import { debitUserWallet, creditUserWallet, getUserLedgerBalance } from "../_shared/wallet.ts";
+import { dataPlanUserCharge, dataPlanVendorCost } from "../_shared/data-plan-pricing.ts";
 import { resolveEbillsPurchaseResult } from "../_shared/ebills-reconcile.ts";
 import { sendPushNotification } from "../_shared/push-notifications.ts";
 import { purchaseReference, queuedUserId } from "../_shared/purchase-queue.ts";
@@ -157,9 +158,8 @@ export async function handlePurchase(req: Request): Promise<Response> {
 
     const balanceBefore = await getUserLedgerBalance(supabase, user.id);
 
-    const userCharged = dataPlan.custom_price ?? dataPlan.original_price ?? dataPlan.price;
-    const userChargedAmount = Number(userCharged) || 0;
-    const apiCostAmount = Number(dataPlan.original_price ?? dataPlan.price) || 0;
+    const userChargedAmount = dataPlanUserCharge(dataPlan);
+    const apiCostAmount = dataPlanVendorCost(dataPlan);
     const adminRevenue = Math.round((userChargedAmount - apiCostAmount) * 100) / 100;
 
     if (!isDemoUser && balanceBefore < userChargedAmount) {

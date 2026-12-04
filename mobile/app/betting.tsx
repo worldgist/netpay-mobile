@@ -24,6 +24,8 @@ import {
   parsePurchaseResponse,
 } from '@/utils/purchase-flow';
 import Constants from 'expo-constants';
+import { usePlatformFeeRates } from '@/hooks/use-platform-fee-rates';
+import { calculatePercentFee } from '@/lib/platform-fees';
 
 const LOCAL_BETTING_LOGOS: Record<string, any> = {
   ACCESSBET: require('@/assets/images/accessbet.png'),
@@ -61,6 +63,7 @@ const getBettingLogo = (slug: string, name: string) => {
 };
 
 export default function BettingScreen() {
+  const feeRates = usePlatformFeeRates();
   const { getLogoSource } = useServiceLogos();
   const [pairgateProviders, setPairgateProviders] = useState<{ id: string; name: string; slug: string }[]>([]);
   const BETTING_PROVIDERS = useMemo(
@@ -185,8 +188,7 @@ export default function BettingScreen() {
       return;
     }
 
-    const CHARGE_FEE_RATE = 0.1;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.betting);
     const totalAmount = purchaseAmount + chargeFee;
 
     if (totalAmount > balance) {
@@ -206,7 +208,7 @@ export default function BettingScreen() {
           return;
         }
 
-        const { data, error } = await supabase.functions.invoke('verify-ebills-betting-customer', {
+        const { data, error } = await supabase.functions.invoke('verify-pairgate-betting-customer', {
           body: {
             customer_id: accountId.trim(),
             betting_provider: providerCode,
@@ -358,8 +360,7 @@ export default function BettingScreen() {
       Alert.alert('Invalid amount', 'Betting top-ups must be between ₦100 and ₦100,000.');
       return;
     }
-    const CHARGE_FEE_RATE = 0.1;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.betting);
 
     const sanitizedAccountId = accountId.trim();
     const provider = BETTING_PROVIDERS.find((p) => p.id === selectedProvider);
@@ -385,14 +386,14 @@ export default function BettingScreen() {
         }
         const requestId = idempotencyKeyRef.current;
 
-        console.log('Calling purchase-ebills-betting with:', {
+        console.log('Calling purchase-pairgate-betting with:', {
           customer_id: sanitizedAccountId,
           betting_provider: providerCode,
           amount: purchaseAmount,
           request_id: requestId,
         });
 
-        const { data, error } = await supabase.functions.invoke('purchase-ebills-betting', {
+        const { data, error } = await supabase.functions.invoke('purchase-pairgate-betting', {
           body: {
             customer_id: sanitizedAccountId,
             betting_provider: providerCode,
@@ -469,9 +470,9 @@ export default function BettingScreen() {
 
         const requestId = idempotencyKeyRef.current || `bet-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 
-        console.log('Direct fetch to:', `${supabaseUrl}/functions/v1/purchase-ebills-betting`);
+        console.log('Direct fetch to:', `${supabaseUrl}/functions/v1/purchase-pairgate-betting`);
 
-        const response = await fetch(`${supabaseUrl}/functions/v1/purchase-ebills-betting`, {
+        const response = await fetch(`${supabaseUrl}/functions/v1/purchase-pairgate-betting`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${refreshedSession.access_token}`,
@@ -687,7 +688,7 @@ export default function BettingScreen() {
       // Ensure purchasing state is reset even if there's an unexpected error
       setPurchasing(false);
     }
-  }, [amount, accountId, customerName, isProduction, selectedProvider, router, refreshBalance, BETTING_PROVIDERS]);
+  }, [amount, accountId, customerName, isProduction, selectedProvider, router, refreshBalance, BETTING_PROVIDERS, feeRates.betting]);
 
   return (
     <ThemedView style={styles.container}>
@@ -783,8 +784,7 @@ export default function BettingScreen() {
       {/* Confirm Payment Modal */}
       {selectedProvider && (() => {
         const purchaseAmount = parseFloat(amount || '0');
-        const CHARGE_FEE_RATE = 0.1;
-        const chargeFee = purchaseAmount > 0 ? Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100 : 0;
+        const chargeFee = purchaseAmount > 0 ? calculatePercentFee(purchaseAmount, feeRates.betting) : 0;
         const selectedProviderObj = BETTING_PROVIDERS.find((p) => p.id === selectedProvider);
         return (
           <ConfirmPaymentModal

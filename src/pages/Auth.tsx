@@ -54,6 +54,22 @@ function authErrorMessage(error: { message?: string } | null | undefined): strin
  * which makes PostgREST return 406 / PGRST116 and look like a failed admin login.
  */
 async function resolveAdminAccess(user: User): Promise<AdminAccessResult> {
+  const { data: staffRow, error: staffError } = await supabase
+    .from("staff_members")
+    .select("id, employment_status")
+    .eq("user_id", user.id)
+    .limit(1);
+
+  if (staffError) {
+    console.warn("Auth: staff_members lookup failed", staffError);
+  } else if (staffRow && staffRow.length > 0) {
+    const status = staffRow[0].employment_status;
+    if (status === "active" || status === "on_leave") {
+      return { allowed: true, queryFailed: false };
+    }
+    return { allowed: false, queryFailed: false };
+  }
+
   if (isStaffEmail(user.email)) {
     return { allowed: true, queryFailed: false };
   }

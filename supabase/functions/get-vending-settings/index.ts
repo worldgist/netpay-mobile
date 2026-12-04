@@ -4,6 +4,7 @@ import {
   VENDING_SETTING_KEYS,
   resolveVendingProvider,
 } from "../_shared/vending-settings.ts";
+import { loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -57,10 +58,13 @@ serve(async (req) => {
       .sort()
       .pop() || null;
 
+    const fees = await loadPlatformFeeRates(supabase);
+
     return new Response(
       JSON.stringify({
         success: true,
         providers,
+        fees,
         updated_at: updatedAt,
       }),
       { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },

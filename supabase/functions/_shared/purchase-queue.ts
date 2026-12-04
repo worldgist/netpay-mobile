@@ -21,7 +21,7 @@ const TARGET: Record<BillService, string> = {
   cable: "purchase-cable-tv",
   electricity: "purchase-electricity",
   education: "purchase-education",
-  betting: "purchase-ebills-betting",
+  betting: "purchase-pairgate-betting",
 };
 
 const SERVICE_TABLE: Record<BillService, string> = {

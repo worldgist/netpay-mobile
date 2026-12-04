@@ -26,6 +26,7 @@ serve(async (req) => {
     const supabase = createServiceClient();
     await requireAdmin(req, supabase);
 
+    const canonicalNames = new Set(["MTN", "Airtel", "Glo", "9Mobile"]);
     const networks = await listPlustiveNetworks();
     const rows = networks
       .map((network) => ({
@@ -36,7 +37,7 @@ serve(async (req) => {
         commission: 0,
         is_active: true,
       }))
-      .filter((row) => row.api_code && row.network_name !== "Unknown");
+      .filter((row) => row.api_code && canonicalNames.has(row.network_name));
 
     if (!rows.length) {
       return jsonResponse({

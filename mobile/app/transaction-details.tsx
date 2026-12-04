@@ -954,14 +954,28 @@ function TransactionDetailsScreen() {
           };
         }
       } else if (category === 'data') {
-        const { data, error } = await supabase
+        const selectData =
+          'id, amount, status, reference, created_at, network, plan_name, plan_validity, phone_number, user_id';
+        let dataLookup = await supabase
           .from('data_transactions')
-          .select('id, amount, status, reference, created_at, network, plan_name, plan_validity, phone_number, user_id')
+          .select(selectData)
           .eq('id', initialTransaction.id)
           .eq('user_id', userId)
           .maybeSingle();
 
-        if (error) throw error;
+        if (dataLookup.error) throw dataLookup.error;
+
+        if (!dataLookup.data && initialTransaction.reference) {
+          dataLookup = await supabase
+            .from('data_transactions')
+            .select(selectData)
+            .eq('user_id', userId)
+            .eq('reference', initialTransaction.reference)
+            .maybeSingle();
+          if (dataLookup.error) throw dataLookup.error;
+        }
+
+        const data = dataLookup.data;
         if (data) {
           detail = {
             id: data.id,
@@ -983,6 +997,38 @@ function TransactionDetailsScreen() {
             ...buildTransactionTimestampFields(data.created_at),
             metadata: (data as any)?.metadata || {},
           };
+        } else {
+          const { data: ledgerRow, error: ledgerError } = await supabase
+            .from('user_transactions')
+            .select('id, amount, transaction_type, description, reference, created_at, balance_before, balance_after, user_id')
+            .eq('id', initialTransaction.id)
+            .eq('user_id', userId)
+            .maybeSingle();
+          if (ledgerError) throw ledgerError;
+          if (ledgerRow) {
+            const description = String(ledgerRow.description || initialTransaction.description || 'Data Bundle');
+            const planName = description.replace(/^data purchase\s*(\([^)]*\))?\s*[-–—]?\s*/i, '').trim() || description;
+            detail = {
+              id: ledgerRow.id,
+              type: 'debit',
+              amount: Number(ledgerRow.amount) || 0,
+              status: 'success',
+              reference: ledgerRow.reference,
+              description: planName,
+              serviceType: 'Data Bundle',
+              provider: initialTransaction.provider || '',
+              recipient: initialTransaction.phoneNumber || '',
+              sender: '',
+              phoneNumber: initialTransaction.phoneNumber || '',
+              planName,
+              planValidity: '',
+              balanceBefore: ledgerRow.balance_before != null ? Number(ledgerRow.balance_before) : null,
+              balanceAfter: ledgerRow.balance_after != null ? Number(ledgerRow.balance_after) : null,
+              createdAt: ledgerRow.created_at,
+              ...buildTransactionTimestampFields(ledgerRow.created_at),
+              metadata: { sourceTable: 'user_transactions', vendingProvider: 'plustive' },
+            };
+          }
         }
       } else if (category === 'electricity') {
         const { data, error } = await supabase

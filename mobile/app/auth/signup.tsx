@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { StyleSheet, View, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { NetpayLoadingAnimation } from '@/components/netpay-loading-animation';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
@@ -35,6 +35,7 @@ export default function SignupScreen() {
   const [phoneExists, setPhoneExists] = useState(false);
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [checkingPhone, setCheckingPhone] = useState(false);
+  const [formError, setFormError] = useState('');
   const emailCheckTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phoneCheckTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -162,6 +163,11 @@ export default function SignupScreen() {
     }
   };
 
+  const reportSignupError = (title: string, message: string) => {
+    setFormError(message);
+    showAlert(title, message);
+  };
+
   const handleCreateAccount = async () => {
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedFirstName = firstName.trim();
@@ -169,58 +175,52 @@ export default function SignupScreen() {
     const trimmedPhone = phone.trim();
     const trimmedReferral = referralCode.trim();
     const sanitizedPhone = trimmedPhone ? trimmedPhone.replace(/[^0-9]/g, '') : '';
+    setFormError('');
 
     if (!trimmedFirstName || !trimmedLastName) {
-      Alert.alert('Sign Up', 'Please provide your first and last name.');
+      reportSignupError('Sign Up', 'Please provide your first and last name.');
       return;
     }
 
     if (!trimmedEmail) {
-      Alert.alert('Sign Up', 'Please enter a valid email address.');
+      reportSignupError('Sign Up', 'Please enter a valid email address.');
       return;
     }
 
     if (emailExists) {
-      Alert.alert('Sign Up', 'This email is already registered. Please sign in instead.');
+      reportSignupError('Sign Up', 'This email is already registered. Please sign in instead.');
       return;
     }
 
     if (sanitizedPhone && phoneExists) {
-      Alert.alert('Sign Up', 'This phone number is already linked to an account.');
+      reportSignupError('Sign Up', 'This phone number is already linked to an account.');
       return;
     }
 
     if (!password || password.length < 6) {
-      Alert.alert('Sign Up', 'Password must be at least 6 characters long.');
+      reportSignupError('Sign Up', 'Password must be at least 6 characters long.');
       return;
     }
 
     if (password !== confirmPassword) {
-      Alert.alert('Sign Up', 'Passwords do not match.');
+      reportSignupError('Sign Up', 'Passwords do not match.');
       return;
     }
 
+    setLoading(true);
     try {
-      setLoading(true);
-
       const availability = await checkSignupAvailability({
         email: trimmedEmail,
         phone: sanitizedPhone || null,
       });
 
-      if (!availability.success) {
-        throw new Error(availability.error || 'Unable to verify email and phone.');
-      }
-
-      if (availability.emailExists) {
-        setLoading(false);
-        Alert.alert('Sign Up', 'An account with this email already exists. Please sign in instead.');
+      if (availability.success && availability.emailExists) {
+        reportSignupError('Sign Up', 'An account with this email already exists. Please sign in instead.');
         return;
       }
 
-      if (sanitizedPhone && availability.phoneExists) {
-        setLoading(false);
-        Alert.alert('Sign Up', 'This phone number is already linked to an account.');
+      if (availability.success && sanitizedPhone && availability.phoneExists) {
+        reportSignupError('Sign Up', 'This phone number is already linked to an account.');
         return;
       }
 
@@ -258,23 +258,21 @@ export default function SignupScreen() {
       }
 
       if (signUpError) {
-        setLoading(false);
-        Alert.alert('Sign Up Failed', signUpError.message || 'We could not create your account.');
+        reportSignupError('Sign Up Failed', signUpError.message || 'We could not create your account.');
         return;
       }
 
       if (isExistingUnconfirmedSignup(signUpData?.user)) {
         const delivery = await sendVerificationCode(trimmedEmail);
-        setLoading(false);
 
         if (!delivery.sent) {
-          Alert.alert(
+          reportSignupError(
             'Account Already Exists',
             delivery.error ||
               'This email is already registered but not verified. Tap Resend Code on the next screen to receive a new code.',
           );
         } else {
-          Alert.alert(
+          showAlert(
             'Verify Your Email',
             'This email is already registered but not verified. We sent a new verification code to your inbox.',
           );
@@ -308,29 +306,28 @@ export default function SignupScreen() {
               (referralResponse && 'error' in referralResponse && typeof referralResponse.error === 'string'
                 ? referralResponse.error
                 : referralError?.message) || 'Unable to apply referral code.';
-            Alert.alert('Referral Code', message);
+            showAlert('Referral Code', message);
           }
         } catch (referralException) {
           console.error('Failed to apply referral code:', referralException);
-          Alert.alert('Referral Code', 'Unable to apply referral code. Please try again later.');
+          showAlert('Referral Code', 'Unable to apply referral code. Please try again later.');
         }
       }
 
       if (signUpData?.session) {
-        setLoading(false);
         router.replace('/setup-pin');
         return;
       }
 
-      setLoading(false);
-      Alert.alert(
+      showAlert(
         'Verify Your Email',
         'We sent a 6-digit code and a verify link to your email. Enter the code in the app or tap the link to verify instantly.',
       );
       router.push(buildRouteHref('/email-verification', { email: trimmedEmail, sent: '1' }));
     } catch (err) {
+      reportSignupError('Sign Up Error', err instanceof Error ? err.message : 'An unexpected error occurred.');
+    } finally {
       setLoading(false);
-      Alert.alert('Sign Up Error', err instanceof Error ? err.message : 'An unexpected error occurred.');
     }
   };
 
@@ -531,8 +528,12 @@ export default function SignupScreen() {
             />
           </View>
 
+          {formError ? <ThemedText style={styles.errorText}>{formError}</ThemedText> : null}
+
           {/* Create Account Button */}
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Create Account"
             style={[
               styles.createButton, 
               (loading || googleLoading || emailExists || phoneExists) && { opacity: 0.7 }

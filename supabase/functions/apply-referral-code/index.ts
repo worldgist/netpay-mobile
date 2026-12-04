@@ -14,15 +14,18 @@ type ApplyReferralPayload = {
   referred_phone?: string | null;
 };
 
-const normalize = (value?: string | null) => {
-  if (!value) return "";
-  return value.trim();
-};
+const normalize = (value?: string | null) => (value ? value.trim() : "");
 
 const sanitizePhone = (value?: string | null) => {
   const cleaned = value ? value.replace(/[^0-9]/g, "") : "";
   return cleaned || null;
 };
+
+function uuidPrefixFromCode(code: string): string {
+  const upper = code.toUpperCase().trim();
+  const segment = upper.startsWith("REF-") ? upper.slice(4) : upper;
+  return segment.replace(/[^A-F0-9]/gi, "").slice(0, 8).toLowerCase();
+}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -40,7 +43,7 @@ serve(async (req) => {
     const payload = (await req.json()) as ApplyReferralPayload;
     const referralCodeRaw = normalize(payload.referral_code);
     const referredUserId = normalize(payload.referred_user_id);
-    const referredEmail = normalize(payload.referred_email); // may be empty
+    const referredEmail = normalize(payload.referred_email);
     const referredPhone = sanitizePhone(payload.referred_phone);
 
     if (!referralCodeRaw) {
@@ -85,15 +88,38 @@ serve(async (req) => {
 
     const normalizedCode = referralCodeRaw.toUpperCase();
 
-    const { data: referrerData, error: referrerError } = await supabase
-      .rpc("find_referrer_by_referral_code", { code: normalizedCode });
+    let referrerId: string | null = null;
 
-    if (referrerError) {
-      console.error("Error locating referrer:", referrerError);
-      throw new Error("Unable to validate referral code");
+    const { data: byStoredCode } = await supabase
+      .from("profiles")
+      .select("id")
+      .ilike("referral_code", normalizedCode)
+      .maybeSingle();
+    if (byStoredCode?.id) {
+      referrerId = byStoredCode.id;
     }
 
-    const referrerId = referrerData as string | null;
+    if (!referrerId) {
+      const { data: rpcId, error: referrerError } = await supabase
+        .rpc("find_referrer_by_referral_code", { code: normalizedCode });
+      if (referrerError) {
+        console.warn("find_referrer_by_referral_code failed:", referrerError);
+      } else if (typeof rpcId === "string" && rpcId) {
+        referrerId = rpcId;
+      }
+    }
+
+    if (!referrerId) {
+      const prefix = uuidPrefixFromCode(normalizedCode);
+      if (prefix.length >= 8) {
+        const { data: byGeneratedCode } = await supabase
+          .from("profiles")
+          .select("id")
+          .ilike("referral_code", `REF-${prefix}`)
+          .maybeSingle();
+        if (byGeneratedCode?.id) referrerId = byGeneratedCode.id;
+      }
+    }
 
     if (!referrerId) {
       return new Response(
@@ -109,9 +135,19 @@ serve(async (req) => {
       );
     }
 
+    await supabase.from("profiles").upsert(
+      {
+        id: referredUserId,
+        email: referredEmail || authenticatedUser.user.email || null,
+        phone: referredPhone,
+        status: "active",
+      },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+
     const { data: existingReferrals, error: existingReferralError } = await supabase
       .from("referrals")
-      .select("id, referrer_id, referral_code, referrer_reward_paid")
+      .select("id, referrer_id, referral_code, referrer_reward_paid, reward_amount, status")
       .eq("referred_id", referredUserId)
       .order("created_at", { ascending: true });
 
@@ -130,7 +166,7 @@ serve(async (req) => {
       ?? existingReferrals?.[0]
       ?? null;
     let referral = existingReferral;
-    let finalReferralCode = existingReferral?.referral_code ?? normalizedCode;
+    let finalReferralCode = existingReferral?.referral_code ?? `${normalizedCode}:${referredUserId.slice(0, 8).toUpperCase()}`;
 
     if (!referral) {
       let insertResult = await supabase
@@ -143,11 +179,11 @@ serve(async (req) => {
           referred_phone: referredPhone,
           status: "pending",
         })
-        .select("id, referrer_id, referral_code, referrer_reward_paid")
+        .select("id, referrer_id, referral_code, referrer_reward_paid, reward_amount, status")
         .maybeSingle();
 
       if (insertResult.error?.code === "23505") {
-        finalReferralCode = `${normalizedCode}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        finalReferralCode = `${normalizedCode}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
         insertResult = await supabase
           .from("referrals")
           .insert({
@@ -158,7 +194,7 @@ serve(async (req) => {
             referred_phone: referredPhone,
             status: "pending",
           })
-          .select("id, referrer_id, referral_code, referrer_reward_paid")
+          .select("id, referrer_id, referral_code, referrer_reward_paid, reward_amount, status")
           .maybeSingle();
       }
 
@@ -173,35 +209,49 @@ serve(async (req) => {
       }
     }
 
-    const rewardAmountSetting = Number(Deno.env.get("REFERRAL_REWARD_AMOUNT") ?? "200");
-    const rewardAmount = Number.isFinite(rewardAmountSetting) ? rewardAmountSetting : 200;
+    const { data: settings } = await supabase
+      .from("referral_settings")
+      .select("referrer_reward, reward_amount, is_active")
+      .maybeSingle();
 
-    if (!referral.referrer_reward_paid) {
-      await creditUserWallet({
-        supabase,
-        userId: referrerId,
-        amount: rewardAmount,
-        transactionType: "credit",
-        description: `Referral bonus for code: ${normalizedCode}`,
-        reference: `REF_BONUS_${finalReferralCode}`,
-      });
+    const envReward = Number(Deno.env.get("REFERRAL_REWARD_AMOUNT") ?? "200");
+    const rewardAmount = Number(
+      settings?.referrer_reward ?? settings?.reward_amount ?? (Number.isFinite(envReward) ? envReward : 200),
+    );
+    const programActive = settings?.is_active !== false;
 
-      const { error: referralUpdateError } = await supabase
-        .from("referrals")
-        .update({
-          reward_amount: rewardAmount,
-          referrer_reward_paid: true,
-          status: "completed",
-          completed_at: new Date().toISOString(),
-        })
-        .eq("id", referral.id);
+    if (programActive && rewardAmount > 0 && !referral.referrer_reward_paid) {
+      try {
+        await creditUserWallet({
+          supabase,
+          userId: referrerId,
+          amount: rewardAmount,
+          transactionType: "credit",
+          description: `Referral bonus for code: ${normalizedCode}`,
+          reference: `REF_BONUS_${referral.id.replace(/-/g, "").slice(0, 16)}`,
+        });
 
-      if (referralUpdateError) {
-        throw new Error("Referral bonus was recorded, but the referral status could not be updated");
+        const { error: referralUpdateError } = await supabase
+          .from("referrals")
+          .update({
+            reward_amount: rewardAmount,
+            referrer_reward_paid: true,
+            status: "completed",
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", referral.id);
+
+        if (referralUpdateError) {
+          console.error("Referral bonus credited but status update failed:", referralUpdateError);
+        } else {
+          referral.referrer_reward_paid = true;
+          referral.status = "completed";
+        }
+      } catch (creditError) {
+        console.error("Referral bonus credit failed; referral row was kept:", creditError);
       }
     }
 
-    // Update user metadata to note referral usage (best effort)
     try {
       await supabase.auth.admin.updateUserById(referredUserId, {
         user_metadata: {
@@ -211,7 +261,6 @@ serve(async (req) => {
       });
     } catch (metaError) {
       console.warn("Failed to update user metadata with referral info:", metaError);
-      // continue; metadata update failure shouldn't break main flow
     }
 
     return new Response(
@@ -222,6 +271,7 @@ serve(async (req) => {
           referral_code: finalReferralCode,
           already_applied: Boolean(existingReferral),
           reward_amount: rewardAmount,
+          referrer_reward_paid: Boolean(referral.referrer_reward_paid),
         },
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },

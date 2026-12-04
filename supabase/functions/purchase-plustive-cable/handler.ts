@@ -11,6 +11,7 @@ import {
   PlustiveUnconfirmedError,
 } from "../_shared/plustive-api.ts";
 import { requirePlustiveApiKey } from "../_shared/vendor-secrets.ts";
+import { calculatePercentFee, loadPlatformFeeRates } from "../_shared/platform-fees.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -93,9 +94,9 @@ export async function handlePurchase(req: Request): Promise<Response> {
       });
     }
 
-    const CHARGE_FEE_RATE = 0.02;
+    const feeRates = await loadPlatformFeeRates(supabase);
     const purchaseAmount = parsedPrice;
-    const chargeFee = Math.round(purchaseAmount * CHARGE_FEE_RATE * 100) / 100;
+    const chargeFee = calculatePercentFee(purchaseAmount, feeRates.cable);
     const totalAmount = purchaseAmount + chargeFee;
 
     const { data: profile, error: profileError } = await supabase

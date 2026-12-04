@@ -20,8 +20,9 @@ import {
   rotateRefreshToken,
   revokeToken,
 } from "./tokens.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient, signInWithPassword } from "../lib/supabase.js";
 import { renderConsentPageHtml } from "./consent-page.js";
+import { checkRateLimit } from "../lib/rate-limit.js";
 
 function clientIp(req: Request): string | null {
   const forwarded = req.headers["x-forwarded-for"];
@@ -140,7 +141,7 @@ export function mountOAuthRoutes(app: Express): void {
       const responseType = String(req.query.response_type || "");
       const state = String(req.query.state || "");
       const codeChallenge = String(req.query.code_challenge || "");
-      const codeChallengeMethod = String(req.query.code_challenge_method || "S256");
+      const codeChallengeMethod = String(req.query.code_challenge_method || "S256").trim().toUpperCase();
       const scope = String(req.query.scope || "netpay");
       let resource: string;
       try {
@@ -207,6 +208,37 @@ export function mountOAuthRoutes(app: Express): void {
     }
   });
 
+  app.post("/oauth/consent/signin", async (req, res) => {
+    try {
+      const limited = checkRateLimit(`oauth_signin:${clientIp(req) || "na"}`, 8, 60_000);
+      if (!limited.allowed) {
+        return sendJson(res, 429, {
+          error: "rate_limited",
+          error_description: `Too many sign-in attempts. Retry in ${limited.retryAfterSec}s.`,
+        });
+      }
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const password = String(req.body?.password || "");
+      if (!email || !password) {
+        return sendJson(res, 400, {
+          error: "invalid_request",
+          error_description: "Email and password are required",
+        });
+      }
+      const session = await signInWithPassword(email, password);
+      return sendJson(res, 200, {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        email: session.email,
+      });
+    } catch (error) {
+      return sendJson(res, 401, {
+        error: "invalid_credentials",
+        error_description: error instanceof Error ? error.message : "Sign-in failed",
+      });
+    }
+  });
+
   /**
    * Called by NetPay consent page after user approves.
    */
@@ -218,7 +250,7 @@ export function mountOAuthRoutes(app: Express): void {
       const state = String(body.state || "");
       const clientId = String(body.client_id || "");
       const codeChallenge = String(body.code_challenge || "");
-      const codeChallengeMethod = String(body.code_challenge_method || "S256");
+      const codeChallengeMethod = String(body.code_challenge_method || "S256").trim().toUpperCase();
       const resource = normalizeResource(body.resource ? String(body.resource) : null);
 
       if (!clientId || !redirectUri) {

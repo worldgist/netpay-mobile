@@ -24,6 +24,8 @@ import { supabase } from '@/lib/supabase';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { useWalletBalance } from '@/hooks/use-wallet-balance';
 import { useServiceLogos } from '@/contexts/service-logos-context';
+import { usePlatformFeeRates } from '@/hooks/use-platform-fee-rates';
+import { calculatePercentFee } from '@/lib/platform-fees';
 
 type EducationService = {
   id: string;
@@ -109,9 +111,7 @@ export default function EducationScreen() {
   });
   const [isDemoUser, setIsDemoUser] = useState(false);
   const isMounted = useRef(true);
-  
-  // Education charge fee is 7%
-  const EDUCATION_CHARGE_FEE_RATE = 0.07;
+  const feeRates = usePlatformFeeRates();
 
   useEffect(() => {
     isMounted.current = true;
@@ -197,7 +197,7 @@ export default function EducationScreen() {
             }));
           } else {
             // Calculate charge fee if not provided by API
-            const calculatedFee = Math.round(basePrice * EDUCATION_CHARGE_FEE_RATE * 100) / 100;
+            const calculatedFee = calculatePercentFee(basePrice, feeRates.education);
             setFetchedChargeFees((prev) => ({
               ...prev,
               [examType]: calculatedFee,
@@ -212,7 +212,7 @@ export default function EducationScreen() {
             }));
           } else {
             // Fallback: calculate if API didn't provide total_amount
-            const calculatedTotal = basePrice + (chargeFee > 0 ? chargeFee : Math.round(basePrice * EDUCATION_CHARGE_FEE_RATE * 100) / 100);
+            const calculatedTotal = basePrice + (chargeFee > 0 ? chargeFee : calculatePercentFee(basePrice, feeRates.education));
             setFetchedTotalAmounts((prev) => ({
               ...prev,
               [examType]: calculatedTotal,
@@ -546,8 +546,8 @@ export default function EducationScreen() {
     if (!selectedService || purchaseAmount <= 0) return 0;
     const fetchedFee = fetchedChargeFees[selectedService.examType];
     if (fetchedFee) return fetchedFee;
-    return Math.round(purchaseAmount * EDUCATION_CHARGE_FEE_RATE * 100) / 100;
-  }, [selectedService, purchaseAmount, fetchedChargeFees]);
+    return calculatePercentFee(purchaseAmount, feeRates.education);
+  }, [selectedService, purchaseAmount, fetchedChargeFees, feeRates.education]);
   
   // Calculate total amount - prefer exact API total_amount, otherwise calculate
   // Multiply by quantity for multiple PINs (WAEC/NECO only, not JAMB)
@@ -668,7 +668,7 @@ export default function EducationScreen() {
 
     // Calculate charge fee (7% of purchase amount) - per unit
     const calculatedChargeFee = fetchedChargeFees[selectedService.examType] ?? 
-      Math.round(purchaseAmount * EDUCATION_CHARGE_FEE_RATE * 100) / 100;
+      calculatePercentFee(purchaseAmount, feeRates.education);
     // Multiply by quantity for total amount (WAEC/NECO only, not JAMB)
     const qty = exam === 'JAMB' ? 1 : (quantity || 1);
     const totalBaseAmount = purchaseAmount * qty;
@@ -1099,7 +1099,7 @@ export default function EducationScreen() {
                             const fetchedPrice = fetchedPrices[service.examType];
                             const fetchedFee = fetchedChargeFees[service.examType];
                             if (fetchedPrice && fetchedPrice > 0) {
-                              const calculatedTotal = fetchedPrice + (fetchedFee || Math.round(fetchedPrice * EDUCATION_CHARGE_FEE_RATE * 100) / 100);
+                              const calculatedTotal = fetchedPrice + (fetchedFee || calculatePercentFee(fetchedPrice, feeRates.education));
                               return formatCurrency(calculatedTotal);
                             }
                             

@@ -11,16 +11,46 @@ export type SignupAvailabilityResult = {
  * Ask the backend whether an email and/or phone is already registered.
  * Used during signup (debounced) and once more before auth.signUp.
  */
+async function invokeWithTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Availability check timed out')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function checkSignupAvailability(params: {
   email: string | null;
   phone: string | null;
 }): Promise<SignupAvailabilityResult> {
-  const { data, error } = await supabase.functions.invoke('check-signup-availability', {
-    body: {
-      email: params.email,
-      phone: params.phone,
-    },
-  });
+  let data: unknown;
+  let error: { message?: string } | null = null;
+  try {
+    const result = await invokeWithTimeout(
+      supabase.functions.invoke('check-signup-availability', {
+        body: {
+          email: params.email,
+          phone: params.phone,
+        },
+      }),
+      12_000,
+    );
+    data = result.data;
+    error = result.error;
+  } catch (err) {
+    return {
+      success: false,
+      emailExists: false,
+      phoneExists: false,
+      error: err instanceof Error ? err.message : 'Availability check failed',
+    };
+  }
 
   if (error) {
     const bodyError =
