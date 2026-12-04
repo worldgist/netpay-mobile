@@ -34,12 +34,54 @@ function shell(title: string, body: string): string {
     button { appearance:none; border:0; border-radius:32px; padding:14px 16px; font-weight:700; cursor:pointer; background: var(--brand); color:#fff; width:100%; margin-top:12px; }
     button.secondary { background: #fff; border:1.5px solid #E0E0E0; color:#1A2B4A; }
     .list-item { padding:12px 0; border-bottom:1px solid rgba(255,127,0,0.18); }
+    .np-modal { position:fixed; inset:0; background:rgba(26,43,74,0.5); display:flex; align-items:flex-end; justify-content:center; padding:16px; z-index:80; }
+    .np-modal[hidden] { display:none !important; }
+    .np-sheet { background:#fff; border-radius:24px 24px 20px 20px; padding:24px 20px 20px; width:100%; max-width:380px; text-align:center; box-shadow:0 16px 48px rgba(26,43,74,0.22); }
+    .np-icon { width:68px; height:68px; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 12px; font-size:34px; font-weight:800; line-height:1; }
+    .np-icon.ok { background:rgba(34,197,94,0.16); color:#15803d; }
+    .np-icon.fail { background:rgba(239,68,68,0.12); color:#b91c1c; }
+    .np-sheet h2 { margin:0 0 8px; font-size:20px; color:#1A2B4A; }
+    .np-sheet p { margin:0; color:#666; font-size:14px; line-height:1.45; }
+    .np-sheet .amt { font-size:22px; font-weight:800; color:#1A2B4A; margin:10px 0 4px; }
   </style>
 </head>
 <body>
   <div class="brand"><img class="brand-logo" src="${NETPAY_LOGO_DATA_URI}" alt="NetPay logo" /><div class="brand-name">NetPay</div></div>
   ${body}
+  <div id="npModal" class="np-modal" hidden role="dialog" aria-modal="true" aria-labelledby="npModalTitle"></div>
   <script>
+    function npEsc(v) {
+      return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    window.__npHideModal = function() {
+      const el = document.getElementById('npModal');
+      if (!el) return;
+      el.hidden = true;
+      el.innerHTML = '';
+    };
+    window.__npShowModal = function(opts) {
+      const el = document.getElementById('npModal');
+      if (!el) return;
+      const kind = opts && opts.kind === 'fail' ? 'fail' : 'ok';
+      const icon = kind === 'ok' ? '✓' : '!';
+      const title = npEsc((opts && opts.title) || (kind === 'ok' ? 'Transaction successful' : 'Incorrect PIN'));
+      const message = npEsc((opts && opts.message) || '');
+      const amount = opts && opts.amount ? npEsc(opts.amount) : '';
+      const action = npEsc((opts && opts.action) || 'OK');
+      el.innerHTML = '<div class="np-sheet">' +
+        '<div class="np-icon ' + kind + '" aria-hidden="true">' + icon + '</div>' +
+        '<h2 id="npModalTitle">' + title + '</h2>' +
+        (amount ? '<div class="amt">' + amount + '</div>' : '') +
+        (message ? '<p>' + message + '</p>' : '') +
+        '<button type="button" id="npModalOk">' + action + '</button>' +
+        '</div>';
+      el.hidden = false;
+      const btn = document.getElementById('npModalOk');
+      if (btn) btn.onclick = function() {
+        window.__npHideModal();
+        if (typeof opts.onClose === 'function') opts.onClose();
+      };
+    };
     function readOutput() {
       try { return window.openai?.toolOutput || {}; } catch { return {}; }
     }
@@ -111,28 +153,196 @@ window.__netpayRender = (root, data) => {
   .keypad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
   .keypad button { margin-top:0; padding:16px 0; font-size:20px; border-radius:16px; }
   .keypad button.ghost { background:#fff; color:#1A2B4A; border:1.5px solid #E0E0E0; }
-  .fallback { margin-top:12px; }
-  .fallback a { color:#FF7F00; font-weight:700; font-size:13px; }
 </style>
 <script>
+function toHex(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function sha256HexFallback(message) {
+  function rotr(n, x) { return (x >>> n) | (x << (32 - n)); }
+  const k = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ];
+  const msg = unescape(encodeURIComponent(message));
+  const len = msg.length;
+  const bitLenHi = Math.floor((len * 8) / 0x100000000);
+  const bitLenLo = (len * 8) >>> 0;
+  const padded = new Uint8Array(((len + 9 + 63) >> 6) << 6);
+  for (let i = 0; i < len; i++) padded[i] = msg.charCodeAt(i) & 0xff;
+  padded[len] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, bitLenHi, false);
+  view.setUint32(padded.length - 4, bitLenLo, false);
+  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+  const w = new Uint32Array(64);
+  for (let i = 0; i < padded.length; i += 64) {
+    for (let t = 0; t < 16; t++) w[t] = view.getUint32(i + t * 4, false);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(7, w[t-15]) ^ rotr(18, w[t-15]) ^ (w[t-15] >>> 3);
+      const s1 = rotr(17, w[t-2]) ^ rotr(19, w[t-2]) ^ (w[t-2] >>> 10);
+      w[t] = (w[t-16] + s0 + w[t-7] + s1) >>> 0;
+    }
+    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+    for (let t = 0; t < 64; t++) {
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + k[t] + w[t]) >>> 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h=g; g=f; f=e; e=(d + t1) >>> 0; d=c; c=b; b=a; a=(t1 + t2) >>> 0;
+    }
+    h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+    h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+  }
+  const out = new Uint8Array(32);
+  const hv = new DataView(out.buffer);
+  hv.setUint32(0,h0); hv.setUint32(4,h1); hv.setUint32(8,h2); hv.setUint32(12,h3);
+  hv.setUint32(16,h4); hv.setUint32(20,h5); hv.setUint32(24,h6); hv.setUint32(28,h7);
+  return toHex(out);
+}
 async function sha256Hex(text) {
   const data = new TextEncoder().encode(String(text));
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    if (globalThis.crypto && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return toHex(new Uint8Array(digest));
+    }
+  } catch (_) {}
+  return sha256HexFallback(String(text));
+}
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+async function waitForOpenAi(timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 8000);
+  while (Date.now() < deadline) {
+    const o = window.openai;
+    if (o && typeof o.callTool === 'function') return o;
+    await sleep(40);
+  }
+  return window.openai || null;
+}
+async function expandCard() {
+  const o = window.openai;
+  if (!o || typeof o.requestDisplayMode !== 'function') return;
+  try { await o.requestDisplayMode({ mode: 'expanded' }); } catch (_) {}
+}
+async function callConfirmTool(args) {
+  const openai = await waitForOpenAi(8000);
+  await expandCard();
+  if (!openai || typeof openai.callTool !== 'function') {
+    throw new Error('Stay in this ChatGPT card, expand it if it is collapsed, then tap your PIN again.');
+  }
+  try {
+    return await openai.callTool('confirm_transaction', args);
+  } catch (first) {
+    try {
+      return await openai.callTool({ name: 'confirm_transaction', arguments: args });
+    } catch (_) {
+      throw first;
+    }
+  }
+}
+function pickStatus(data) {
+  const receipt = data && data.receipt ? data.receipt : {};
+  return String(data.status || receipt.status || '').toUpperCase();
+}
+function isPinErrorPayload(data) {
+  if (!data) return false;
+  const code = String(data.code || '').toUpperCase();
+  if (['INVALID_PIN', 'PIN_INVALID', 'INVALID_INPUT'].includes(code)) return true;
+  const msg = String(data.error || data.message || '');
+  return /incorrect pin|wrong pin|invalid pin/i.test(msg);
+}
+function showSuccessModal(data) {
+  const receipt = (data && data.receipt) || data || {};
+  const amount = receipt.amount_display || receipt.amountText || (data && data.amount_display) || '';
+  window.__npShowModal({
+    kind: 'ok',
+    title: 'Transaction successful',
+    amount: amount,
+    message: (data && (data.message || receipt.message)) || 'Your payment completed. You can find it in Recent transactions.',
+    action: 'Done',
+  });
+}
+function showWrongPinModal(data) {
+  const remaining = data && (data.attempts_remaining ?? data.attemptsRemaining);
+  const code = String((data && data.code) || '').toUpperCase();
+  const locked = code === 'ACCOUNT_SUSPENDED' || remaining === 0;
+  const fallback = locked
+    ? 'Too many incorrect PIN attempts. Your account is suspended.'
+    : (typeof remaining === 'number'
+      ? ('Incorrect PIN. You have ' + remaining + ' attempt' + (remaining === 1 ? '' : 's') + ' remaining.')
+      : 'Incorrect PIN. Please try again.');
+  window.__npShowModal({
+    kind: 'fail',
+    title: locked ? 'Account suspended' : 'Incorrect PIN',
+    message: (data && (data.error || data.message)) || fallback,
+    action: locked ? 'OK' : 'Try again',
+  });
+}
+function isFinishedPayload(data) {
+  if (!data || data.requires_pin || data.requires_pin_modal || data.requires_confirmation) return false;
+  if (isPinErrorPayload(data)) return false;
+  const st = pickStatus(data);
+  if (['SUCCESS','SUCCESSFUL','COMPLETED','COMPLETE','PAID','FAILED','PENDING'].includes(st)) return true;
+  return data.success === true || data.success === false;
+}
+function renderFinished(root, data) {
+  const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const receipt = data.receipt || data;
+  const st = pickStatus(data);
+  const ok = data.success === true || ['SUCCESS','SUCCESSFUL','COMPLETED','COMPLETE','PAID'].includes(st);
+  const pending = !ok && (st === 'PENDING' || st === 'PROCESSING');
+  const badge = ok ? 'Successful' : pending ? 'Pending' : 'Failed';
+  const cls = ok ? 'ok' : pending ? 'pending' : 'fail';
+  const rows = Array.isArray(receipt.rows) ? receipt.rows
+    : Array.isArray(receipt.summary_rows) ? receipt.summary_rows
+    : Array.isArray(data.summary_rows) ? data.summary_rows
+    : [];
+  const htmlRows = rows.map((r) => '<div class="row"><span class="muted">' + esc(r.label) + '</span><span>' + esc(r.value) + '</span></div>').join('');
+  const amount = receipt.amount_display || receipt.amountText || data.amount_display || '';
+  root.dataset.mode = 'done';
+  root.innerHTML = '<div class="label">Transaction</div><div class="value">' + esc(receipt.title || data.title || 'Transaction') + '</div>' +
+    '<p><span class="status ' + cls + '">' + esc(badge) + '</span></p>' +
+    (amount ? '<div class="value" style="margin-top:8px">' + esc(amount) + '</div>' : '') +
+    htmlRows +
+    (data.message || receipt.message ? '<p class="secure-note">' + esc(data.message || receipt.message) + '</p>' : '') +
+    (ok ? '<p class="secure-note">This payment is complete. You can also find it in Recent transactions.</p>' : '');
+  if (ok && root.dataset.shownSuccess !== '1') {
+    root.dataset.shownSuccess = '1';
+    showSuccessModal(data);
+  }
 }
 window.__netpayRender = (root, data) => {
   const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  if (isPinErrorPayload(data) || (data && data.success === false && data.requires_pin)) {
+    showWrongPinModal(data);
+    if (root.dataset.mode === 'pin') return;
+  }
+  if (isFinishedPayload(data)) {
+    renderFinished(root, data);
+    return;
+  }
+  const confirmId = String(data.confirmation_id || '');
+  if (root.dataset.mode === 'pin' && root.dataset.confirmId === confirmId) return;
   const rows = data.summary_rows || [];
   const htmlRows = rows.map(r => '<div class="row"><span class="muted">' + esc(r.label) + '</span><span>' + esc(r.value) + '</span></div>').join('');
-  const confirmId = String(data.confirmation_id || '');
-  const authorizeUrl = String(data.authorize_url || '');
+  root.dataset.mode = 'pin';
+  root.dataset.confirmId = confirmId;
+  void expandCard();
   root.innerHTML = '<div class="label">Confirm</div><div class="value">' + esc(data.title || 'Confirm transaction') + '</div>' +
     htmlRows +
-    '<p class="secure-note">Tap your 4-digit NetPay PIN on the keypad. The PIN is hashed on this device. ChatGPT never receives it.</p>' +
+    '<p class="secure-note">Stay in ChatGPT. Tap your 4-digit NetPay PIN on this keypad to authorize. The PIN is hashed here and is never sent as digits.</p>' +
     '<div class="dots" id="pinDots" aria-hidden="true"></div>' +
     '<div class="pin-error" id="pinError" role="status"></div>' +
-    '<div class="keypad" id="pinPad"></div>' +
-    (authorizeUrl ? '<p class="fallback">Cannot tap keys here? <a id="openAuthorize" href="' + esc(authorizeUrl) + '" target="_blank" rel="noopener">Authorize on NetPay</a></p>' : '');
+    '<div class="keypad" id="pinPad"></div>';
 
   let pin = '';
   let busy = false;
@@ -157,22 +367,48 @@ window.__netpayRender = (root, data) => {
       return;
     }
     busy = true;
-    setError('');
+    setError('Authorizing…');
     try {
       const pinHash = await sha256Hex(pin);
       pin = '';
       paintDots();
-      const openai = window.openai;
-      if (!openai || typeof openai.callTool !== 'function') {
-        setError('This ChatGPT card cannot send the PIN. Use Authorize on NetPay below.');
-        return;
-      }
-      await openai.callTool('confirm_transaction', {
+      const result = await callConfirmTool({
         confirmation_id: confirmId,
         pin_hash: pinHash,
       });
+      const payload = (result && (result.structuredContent || result.structured_content || result.result || result)) || (window.openai && window.openai.toolOutput) || {};
+      if (isPinErrorPayload(payload) || payload.code === 'INVALID_PIN' || (payload.success === false && payload.requires_pin)) {
+        showWrongPinModal(payload);
+        setError('');
+        return;
+      }
+      if (payload.isError || payload.success === false || payload.error) {
+        const msg = payload.error || payload.message || 'PIN was not accepted. Try again.';
+        if (/incorrect pin|wrong pin|invalid pin/i.test(String(msg))) {
+          showWrongPinModal(payload);
+          setError('');
+          return;
+        }
+        setError(msg);
+        return;
+      }
+      if (isFinishedPayload(payload) || payload.success === true || payload.status) {
+        renderFinished(root, payload);
+        return;
+      }
+      window.__npShowModal({
+        kind: 'ok',
+        title: 'Payment submitted',
+        message: 'Your payment was sent. Check the receipt in this chat.',
+        action: 'OK',
+      });
     } catch (e) {
-      setError((e && e.message) ? String(e.message) : 'PIN was not accepted. Try again.');
+      const msg = (e && e.message) ? String(e.message) : 'PIN was not accepted. Try again.';
+      if (/incorrect pin|wrong pin|invalid pin/i.test(msg)) {
+        showWrongPinModal({ error: msg });
+      } else {
+        setError(msg);
+      }
       pin = '';
       paintDots();
     } finally {
@@ -274,7 +510,7 @@ function openReceiptHtml(html, fileName) {
 window.__netpayRender = (root, data) => {
   const receipt = data.receipt || data;
   const st = String(receipt.status || data.status || 'PENDING').toUpperCase();
-  const isSuccessful = ['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'COMPLETE', 'PAID'].includes(st);
+  const isSuccessful = data.success === true || ['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'COMPLETE', 'PAID'].includes(st);
   const title = receipt.title || data.title || 'Transaction';
   const amountText = receipt.amount_display || receipt.amount_text || receipt.amountText || data.amount_display || data.amount_text ||
     (typeof data.amount === 'number' ? ('₦' + Number(data.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })) : (data.amount || '₦0.00'));
@@ -301,7 +537,7 @@ window.__netpayRender = (root, data) => {
       '</div>' +
       '<div class="pdf-body">' +
         '<div class="pdf-amount">' + esc(amountText) + '</div>' +
-        '<div class="pdf-status">' + esc(st) + '</div>' +
+        '<div class="pdf-status">' + esc(isSuccessful ? 'SUCCESSFUL' : st) + '</div>' +
         '<div style="margin-top:12px">' + rowsHtml + '</div>' +
         (data.message || receipt.message ? '<p class="muted" style="margin-top:12px;color:#6b7280">' + esc(data.message || receipt.message) + '</p>' : '') +
       '</div>' +
@@ -354,6 +590,16 @@ window.__netpayRender = (root, data) => {
       shareBtn.disabled = false;
     }
   };
+  if (isSuccessful && root.dataset.shownSuccess !== '1') {
+    root.dataset.shownSuccess = '1';
+    window.__npShowModal({
+      kind: 'ok',
+      title: 'Transaction successful',
+      amount: amountText,
+      message: data.message || receipt.message || 'Your payment completed successfully.',
+      action: 'Done',
+    });
+  }
   const printBtn = document.getElementById('printPdfBtn');
   if (printBtn) printBtn.onclick = () => {
     if (html) openReceiptHtml(html, fileName);
@@ -392,7 +638,7 @@ window.__netpayRender = (root, data) => {
   root.innerHTML = '<div class="label">Recent activity</div>' + items.slice(0, 8).map((tx, i) =>
     '<div class="list-item" data-idx="' + i + '" style="cursor:pointer">' +
       '<div style="display:flex;justify-content:space-between;gap:8px"><strong>' + esc(tx.description || tx.category || 'Transaction') + '</strong><span>₦' + Number(tx.amount||0).toLocaleString('en-NG') + '</span></div>' +
-      '<div class="muted">' + esc(tx.status || '') + ' · ' + esc(tx.created_at || tx.formattedDateTime || '') + '</div>' +
+      '<div class="muted">' + esc((function(s){s=String(s||'').toUpperCase(); if(['SUCCESS','SUCCESSFUL','COMPLETED','COMPLETE','PAID'].includes(s)) return 'Successful'; if(s==='FAILED') return 'Failed'; if(!s) return ''; return s.charAt(0)+s.slice(1).toLowerCase();})(tx.status)) + ' · ' + esc(tx.created_at || tx.formattedDateTime || '') + '</div>' +
       '<div class="muted" style="margin-top:4px;color:var(--brand)">View receipt</div>' +
     '</div>'
   ).join('');

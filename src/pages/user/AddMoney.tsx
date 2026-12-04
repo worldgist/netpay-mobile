@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureProfileExists } from "@/utils/profile";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Copy, Loader2, Building2, User, Info, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Copy, Loader2, Building2, User, Info } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
 const PAYVESSEL_BUSINESS_ID = "5EE89DA992424C6DA0234577E7E4ECAA";
@@ -11,6 +11,22 @@ const DEFAULT_BANK_CODE = "999991";
 const DEFAULT_BANK_NAME = "PalmPay";
 const ALTERNATE_BANK_CODE = "120001";
 const ALTERNATE_BANK_NAME = "9 Payment Service Bank";
+
+function formatFundingBankName(name?: string | null, bankCode?: string | null) {
+  const code = String(bankCode || "").trim();
+  if (code === DEFAULT_BANK_CODE) return DEFAULT_BANK_NAME;
+  if (code === ALTERNATE_BANK_CODE) return ALTERNATE_BANK_NAME;
+  const key = String(name || "").replace(/_/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+  if (!key || key === "FLUTTERWAVE" || key === "FLW") return "Wema Bank";
+  if (key.includes("WEMA")) return "Wema Bank";
+  if (key.includes("STERLING")) return "Sterling Bank";
+  if (key.includes("PALMPAY")) return DEFAULT_BANK_NAME;
+  if (key.includes("9PSB") || key.includes("9 PAYMENT") || key.includes("PAYVESSEL")) {
+    return ALTERNATE_BANK_NAME;
+  }
+  return String(name || "Bank Transfer").replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 interface VirtualAccount {
   account_number: string;
   bank_name: string;
@@ -427,12 +443,27 @@ export default function AddMoney() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-muted-foreground mb-1">Bank Name</p>
-                  <p className="text-lg font-semibold text-foreground">{virtualAccount.bank_name || "N/A"}</p>
+                  <p className="text-xl font-bold text-foreground break-words">
+                    {formatFundingBankName(virtualAccount.bank_name, virtualAccount.bank_code)}
+                  </p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    In your banking app, select {formatFundingBankName(virtualAccount.bank_name, virtualAccount.bank_code)} as the destination bank.
+                  </p>
                 </div>
-                <div className="shrink-0 flex items-center gap-1 text-green-600 bg-green-50 dark:bg-green-950/20 px-3 py-1.5 rounded-full">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span className="text-xs font-medium">Ready</span>
-                </div>
+                <Button
+                  onClick={() =>
+                    copyToClipboard(
+                      formatFundingBankName(virtualAccount.bank_name, virtualAccount.bank_code),
+                      "Bank name",
+                    )
+                  }
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 text-primary hover:text-primary"
+                >
+                  <Copy className="w-4 h-4 mr-1" />
+                  Copy
+                </Button>
               </div>
 
               <div className="p-4 flex items-center gap-4">

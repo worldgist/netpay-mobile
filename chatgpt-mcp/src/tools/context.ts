@@ -25,12 +25,12 @@ export function toolOk(params: {
   return {
     content: [{ type: "text" as const, text: params.text }],
     structuredContent: params.structured,
-    _meta: params.widgetUri
+        _meta: params.widgetUri
       ? {
           "openai/outputTemplate": params.widgetUri,
           "openai/widgetAccessible": true,
           "openai/resultCanProduceWidget": true,
-          ui: { resourceUri: params.widgetUri },
+          ui: { resourceUri: params.widgetUri, visibility: ["model", "app"] },
         }
       : undefined,
   };

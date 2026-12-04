@@ -25,6 +25,7 @@ import { supabase } from '@/lib/supabase';
 import { useTransactions } from '@/contexts/transactions-context';
 import { useWalletBalance } from '@/hooks/use-wallet-balance';
 import { syncFlutterwaveFunding } from '@/utils/sync-flutterwave-funding';
+import { formatBankDisplayName } from '@/utils/transaction-display';
 
 const FLUTTERWAVE_BANK_CODE = 'FLW';
 const FLUTTERWAVE_PROVIDER = 'flutterwave';
@@ -233,7 +234,7 @@ export default function AddMoneyScreen() {
           })
           .map((row) => ({
             account_number: row.account_number,
-            bank_name: row.bank_name,
+            bank_name: formatBankDisplayName(row.bank_name, row.bank_code),
             account_name: row.account_name,
             bank_code: row.bank_code,
             tracking_reference: row.tracking_reference,
@@ -392,7 +393,7 @@ export default function AddMoneyScreen() {
         const accountDetails = {
           account_number: account.account_number,
           account_name: account.account_name,
-          bank_name: account.bank_name || 'Flutterwave',
+          bank_name: formatBankDisplayName(account.bank_name || '', account.bank_code || FLUTTERWAVE_BANK_CODE),
           bank_code: account.bank_code || FLUTTERWAVE_BANK_CODE,
           tracking_reference: account.tracking_reference || null,
         };
@@ -433,7 +434,7 @@ export default function AddMoneyScreen() {
   };
 
   const renderVirtualAccountCard = (account: VirtualAccount) => {
-    const bankName = account.bank_name || 'Bank';
+    const bankName = formatBankDisplayName(account.bank_name, account.bank_code);
 
     return (
       <View style={styles.vaHeroCard}>
@@ -444,11 +445,22 @@ export default function AddMoneyScreen() {
             <ThemedText style={styles.vaBankLogoText}>{getBankInitials(bankName)}</ThemedText>
           </View>
           <View style={styles.vaHeroField}>
-            <ThemedText style={styles.vaHeroFieldLabel}>Bank</ThemedText>
-            <ThemedText style={styles.vaHeroFieldValue} numberOfLines={1}>
-              {bankName}
-            </ThemedText>
+            <ThemedText style={styles.vaHeroFieldLabel}>Bank Name</ThemedText>
+            <ThemedText style={styles.vaHeroBankName}>{bankName}</ThemedText>
           </View>
+          <TouchableOpacity
+            style={styles.vaHeroCopyIcon}
+            onPress={() => handleCopy(bankName, 'Bank name')}
+            activeOpacity={0.85}>
+            <MaterialIcons name="content-copy" size={16} color="#fff" />
+          </TouchableOpacity>
+        </View>
+
+        <ThemedText style={styles.vaHeroBankHint}>
+          In your banking app, select {bankName} as the destination bank.
+        </ThemedText>
+
+        <View style={styles.vaActiveBadgeWrap}>
           <View style={styles.vaActiveBadge}>
             <View style={styles.vaActiveDot} />
             <ThemedText style={styles.vaActiveText}>Active</ThemedText>
@@ -460,7 +472,7 @@ export default function AddMoneyScreen() {
         <View style={styles.vaHeroDetailRow}>
           <View style={styles.vaHeroField}>
             <ThemedText style={styles.vaHeroFieldLabel}>Account Number</ThemedText>
-            <ThemedText style={styles.vaHeroAccountNumber} numberOfLines={1}>
+            <ThemedText style={styles.vaHeroAccountNumber}>
               {formatAccountNumber(account.account_number)}
             </ThemedText>
           </View>
@@ -475,7 +487,7 @@ export default function AddMoneyScreen() {
         <View style={styles.vaHeroDetailRow}>
           <View style={styles.vaHeroField}>
             <ThemedText style={styles.vaHeroFieldLabel}>Account Name</ThemedText>
-            <ThemedText style={styles.vaHeroFieldValue} numberOfLines={1}>
+            <ThemedText style={styles.vaHeroFieldValue}>
               {account.account_name}
             </ThemedText>
           </View>
@@ -606,7 +618,7 @@ export default function AddMoneyScreen() {
             Transfer
           </ThemedText>
           <ThemedText style={styles.howItWorksStepDesc} lightColor="#667085">
-            Transfer any amount to your virtual account
+            Transfer any amount. Select the bank name shown on your funding account.
           </ThemedText>
         </View>
 
@@ -677,7 +689,7 @@ export default function AddMoneyScreen() {
             </View>
             <ThemedText style={styles.accountReadyTitle}>Account ready</ThemedText>
             <ThemedText style={styles.accountReadyDescription}>
-              Transfer money from any bank to this account. Your NetPay wallet will be credited automatically.
+              Transfer money from any bank to this account. Choose the bank name shown below in your banking app. Your NetPay wallet will be credited automatically.
             </ThemedText>
           </View>
           {accountsToShow.map((account) => (
@@ -1009,6 +1021,23 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#fff',
+  },
+  vaHeroBankName: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  vaHeroBankHint: {
+    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(255, 255, 255, 0.92)',
+    fontWeight: '600',
+  },
+  vaActiveBadgeWrap: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
   },
   vaHeroAccountNumber: {
     fontSize: 18,

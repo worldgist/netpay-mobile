@@ -234,7 +234,7 @@ export async function confirmTransaction(
     text: `${title}: ${status}${outcome.reference ? ` (ref ${outcome.reference})` : ""}`,
     structured: {
       ...receiptPayload,
-      success: status !== "FAILED",
+      success: status === "SUCCESS",
       status,
       title,
       amount,

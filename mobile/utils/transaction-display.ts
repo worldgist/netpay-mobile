@@ -21,9 +21,41 @@ function isFundWalletServiceType(serviceType: string) {
 
 const GENERIC_FUNDING_PROVIDERS = new Set(['NGN', 'FLUTTERWAVE']);
 
-export function formatBankDisplayName(name: string) {
-  const trimmed = name.trim();
+const BANK_NAME_ALIASES: Record<string, string> = {
+  FLW: 'Wema Bank',
+  FLUTTERWAVE: 'Wema Bank',
+  'FLUTTERWAVE MICROFINANCE BANK': 'Wema Bank',
+  'FLUTTERWAVE MFB': 'Wema Bank',
+  WEMA: 'Wema Bank',
+  'WEMA BANK': 'Wema Bank',
+  'WEMA BANK PLC': 'Wema Bank',
+  STERLING: 'Sterling Bank',
+  'STERLING BANK': 'Sterling Bank',
+  'STERLING BANK PLC': 'Sterling Bank',
+  PALMPAY: 'PalmPay',
+  '9PSB': '9 Payment Service Bank',
+  '9 PAYMENT SERVICE BANK': '9 Payment Service Bank',
+  PAYVESSEL: '9 Payment Service Bank',
+};
+
+export function formatBankDisplayName(name: string, bankCode?: string | null) {
+  const trimmed = (name || '').trim();
+  const codeKey = String(bankCode || '').trim().toUpperCase();
+  if (codeKey && BANK_NAME_ALIASES[codeKey]) {
+    return BANK_NAME_ALIASES[codeKey];
+  }
+
   if (!trimmed) return 'Bank Transfer';
+
+  const key = trimmed.replace(/_/g, ' ').replace(/\s+/g, ' ').toUpperCase();
+  if (BANK_NAME_ALIASES[key]) return BANK_NAME_ALIASES[key];
+  if (key.includes('WEMA')) return 'Wema Bank';
+  if (key.includes('STERLING')) return 'Sterling Bank';
+  if (key.includes('PALMPAY')) return 'PalmPay';
+  if (key.includes('9PSB') || key.includes('9 PAYMENT')) return '9 Payment Service Bank';
+  if (key.includes('PAYVESSEL')) return '9 Payment Service Bank';
+  if (key.includes('FLUTTERWAVE') || key === 'FLW') return 'Wema Bank';
+
   return trimmed.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 

@@ -11,6 +11,31 @@ const corsHeaders = {
 const FLUTTERWAVE_BANK_CODE = "FLW";
 const FLUTTERWAVE_BUSINESS_ID = "flutterwave";
 
+function resolveFlutterwaveBankName(account: Record<string, unknown>): string {
+  const candidates = [
+    account.bank_name,
+    account.bankName,
+    account.bank,
+    account.note,
+  ];
+  for (const candidate of candidates) {
+    const raw = String(candidate || "").trim();
+    if (!raw) continue;
+    const noteMatch = raw.match(
+      /(?:to\s+(?:this\s+)?)?((?:WEMA|STERLING|PALMPAY|ACCESS|GTBANK|GTB|UBA|ZENITH|FIDELITY|FIRST|FCMB|UNION|POLARIS|STANBIC)[\w\s]*BANK(?:\s+PLC)?)/i,
+    );
+    const source = noteMatch?.[1] || raw;
+    const key = source.replace(/_/g, " ").replace(/\s+/g, " ").toUpperCase();
+    if (key.includes("WEMA")) return "Wema Bank";
+    if (key.includes("STERLING")) return "Sterling Bank";
+    if (key.includes("PALMPAY")) return "PalmPay";
+    if (key.includes("FLUTTERWAVE") || key === "FLW") continue;
+    if (/PLEASE\s+MAKE/i.test(source)) continue;
+    return source.replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+  return "Wema Bank";
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -136,7 +161,7 @@ serve(async (req) => {
     if (accountNumber.replace(/\D/g, "").length < 10 || !accountName) {
       throw new Error("Flutterwave returned incomplete virtual account details");
     }
-    const bankName = account.bank_name || "Flutterwave";
+    const bankName = resolveFlutterwaveBankName(account);
     const trackingReference = txRef;
 
     const { error: upsertError } = await supabase.from("virtual_accounts").upsert(

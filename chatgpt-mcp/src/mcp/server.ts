@@ -29,11 +29,13 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
     "openai/outputTemplate": WIDGETS.confirmation.uri,
     "openai/widgetAccessible": true,
     "openai/resultCanProduceWidget": true,
+    ui: { resourceUri: WIDGETS.confirmation.uri, visibility: ["model", "app"] },
   };
   const receiptWidgetMeta = {
     "openai/outputTemplate": WIDGETS.receipt.uri,
     "openai/widgetAccessible": true,
     "openai/resultCanProduceWidget": true,
+    ui: { resourceUri: WIDGETS.receipt.uri, visibility: ["model", "app"] },
   };
 
   // Register widgets as resources
@@ -52,6 +54,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
               "openai/widgetDescription": widget.name,
               "openai/widgetPrefersBorder": true,
               "openai/widgetAccessible": true,
+              ui: { visibility: ["model", "app"] },
             },
           },
         ],
@@ -260,7 +263,7 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
     {
       title: "Confirm pending transaction",
       description:
-        "Execute a previously prepared money movement. Requires confirmation_id and pin_hash from the NetPay confirmation widget (SHA-256 of the 4-digit PIN). NEVER ask the user to type their PIN in chat and NEVER send raw PIN digits. Wrong hash does not consume the confirmation; 5 failures suspend the account.",
+        "Execute a previously prepared money movement from the in-ChatGPT NetPay keypad. Requires confirmation_id and pin_hash from the widget (SHA-256 of the 4-digit PIN). NEVER ask the user to type their PIN in chat, NEVER send raw PIN digits, and NEVER send the user to a website to authorize. Wrong hash does not consume the confirmation; 5 failures suspend the account.",
       inputSchema: {
         confirmation_id: z.string().uuid(),
         pin_hash: z
@@ -271,7 +274,11 @@ export function createMcpServer(session: AuthedSession, ip?: string | null): Mcp
           ),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-      _meta: receiptWidgetMeta,
+      _meta: {
+        ...receiptWidgetMeta,
+        "openai/widgetAccessible": true,
+        ui: { resourceUri: WIDGETS.receipt.uri, visibility: ["model", "app"] },
+      },
     },
     async (args) => confirmTools.confirmTransaction(ctx, args),
   );

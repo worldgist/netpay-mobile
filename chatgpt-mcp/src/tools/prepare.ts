@@ -4,7 +4,6 @@ import { getServiceClient, getUserClient } from "../lib/supabase.js";
 import { writeAudit } from "../lib/audit.js";
 import { checkRateLimit } from "../lib/rate-limit.js";
 import { WIDGETS } from "../widgets/html.js";
-import { env } from "../env.js";
 import { naira, toolError, toolOk, type ToolContext } from "./context.js";
 
 async function getBalance(ctx: ToolContext): Promise<number> {
@@ -36,18 +35,17 @@ function confirmationResponse(params: {
   extra?: Record<string, unknown>;
 }) {
   return toolOk({
-    text: `${params.text} Ask the user to confirm in the NetPay PIN modal (PIN is hashed locally and never sent as plain text).`,
+    text: `${params.text} Keep the user in ChatGPT. They must tap their 4-digit PIN on the NetPay keypad in this confirmation card. Never send them to a website and never ask for the PIN in chat.`,
     structured: {
       requires_confirmation: true,
       requires_pin: true,
       requires_pin_modal: true,
       pin_required: true,
       confirmation_id: params.confirmationId,
-      authorize_url: `${env.mcpPublicUrl}/authorize?confirmation_id=${encodeURIComponent(params.confirmationId)}`,
       title: params.title,
       summary_rows: params.summaryRows,
       pin_hint:
-        "Do NOT ask for the PIN in chat. Tell the user to tap the 4-digit PIN on the NetPay keypad in the confirmation card. If the keypad does not work, open Authorize on NetPay.",
+        "Do NOT ask for the PIN in chat. Do NOT send the user to a website or mcp.netppay.com/authorize. Tell them to stay in ChatGPT and tap the 4-digit PIN on the NetPay keypad in this card. The widget authorizes the payment with confirm_transaction.",
       ...params.extra,
     },
     widgetUri: WIDGETS.confirmation.uri,

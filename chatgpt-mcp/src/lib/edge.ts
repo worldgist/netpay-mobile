@@ -60,13 +60,19 @@ export function parsePurchaseOutcome(payload: unknown): {
   const nested =
     obj.data && typeof obj.data === "object" ? (obj.data as Record<string, unknown>) : obj;
   const statusRaw = String(
-    nested.status || nested.transaction_status || obj.status || "PENDING",
+    nested.status || nested.transaction_status || obj.status || "",
   ).toUpperCase();
+  const successFlag = obj.success === true || nested.success === true;
+  const failedFlag = obj.success === false || nested.success === false;
 
   let status: "SUCCESS" | "PENDING" | "FAILED" = "PENDING";
-  if (["SUCCESS", "SUCCESSFUL", "COMPLETED", "COMPLETE", "OK"].includes(statusRaw)) {
+  if (["SUCCESS", "SUCCESSFUL", "COMPLETED", "COMPLETE", "OK", "PAID"].includes(statusRaw)) {
     status = "SUCCESS";
   } else if (["FAILED", "FAILURE", "ERROR", "DECLINED"].includes(statusRaw)) {
+    status = "FAILED";
+  } else if (successFlag) {
+    status = "SUCCESS";
+  } else if (failedFlag) {
     status = "FAILED";
   }
 
